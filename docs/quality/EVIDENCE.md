@@ -75,3 +75,14 @@ the Neon `dev` branch (endpoint ep-rapid-queen-b3zi6t9u), QA data cleaned with `
 
 Not verified: production migration and live behaviour (see "Deployed" below once done); venues outside the Philippines
 (deliberately not open, see docs/INTERNATIONAL.md); screen reader.
+
+### Deployed (locations, 2026-12-01)
+
+Production database (Neon `main`): snapshot `pre-locations-2026-12-01` taken first (expires 2026-12-15), then the additive
+migration ran in one transaction: columns `country`, `province`, generated `place`, index `venue_place_idx`; the one existing
+venue ("Test Pickle Club", Pasig) was filed under Metro Manila ("Pasig, Metro Manila"). Nothing else changed.
+Commit f88dd7f deployed (dpl_4ua2bSWkXW9WZ8HkTAHGQZEuh9XX). Observed live: `/`, `/venues`, `/login`, `/signup` 200;
+`/api/venues/public` returns area, province and place; `/venues?where=pasig` lists the venue; `/venues?where=cebu` shows the
+empty state; copy says "across the Philippines"; signed in as a test account, the venue form loaded with 83 provinces,
+17 Metro Manila cities, 53 Cebu suggestions, one country (Philippines), no page errors. No venue was created on production.
+Rollback: the migration is additive, so the previous deployment still runs against the new schema; the snapshot restores the data.

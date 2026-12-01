@@ -42,8 +42,8 @@ export async function requireVenueRole(venueId: string, min: VenueRole = "staff"
 }
 
 export async function myVenues(userId: string) {
-  return q<{ id: string; name: string; area: string; status: string; plan: string; role: VenueRole }>(
-    `SELECT v.id, v.name, v.area, v.status, v.plan, m.role
+  return q<{ id: string; name: string; area: string; place: string; status: string; plan: string; role: VenueRole }>(
+    `SELECT v.id, v.name, v.area, v.place, v.status, v.plan, m.role
        FROM venue_member m JOIN venue v ON v.id = m.venue_id
       WHERE m.user_id = $1 ORDER BY v.created_at`,
     [userId],

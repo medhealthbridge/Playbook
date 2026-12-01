@@ -1,7 +1,7 @@
 # PLAYBOOK — Book. Play. Replay.
 
 A sports-booking platform with a cinematic landing page: players book courts and join open play,
-venues run their calendar and open play, and the platform admin tracks the cut each venue owes. Initial market: Metro Manila (PHP, Asia/Manila).
+venues run their calendar and open play, and the platform admin tracks the cut each venue owes. Market: the whole Philippines (PHP, Asia/Manila); venues choose their province and city. Other countries are planned, see docs/INTERNATIONAL.md.
 
 - **Prompt (v2, enhanced):** [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md)
 - **Stack:** Next.js 15 · React 19 · TypeScript · React Three Fiber / Three.js · GSAP ScrollTrigger · plain CSS tokens

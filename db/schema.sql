@@ -409,3 +409,16 @@ CREATE TABLE IF NOT EXISTS user_consent (
   agreed_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS user_consent_user_idx ON user_consent (user_id);
+
+-- Where a venue is: country (ISO code), province or state, and city or town (`area`, kept under its old
+-- name so existing queries still work). `place` is the one display label, "Pasig, Metro Manila".
+-- `city` above is a legacy column nothing reads; use area / province / country.
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS country text NOT NULL DEFAULT 'PH' CHECK (country ~ '^[A-Z]{2}$');
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS province text;
+-- Every venue so far was in Metro Manila, in one of these 17 cities. Only rows that have no province yet.
+UPDATE venue SET province = 'Metro Manila'
+ WHERE province IS NULL AND country = 'PH'
+   AND area IN ('Caloocan','Las Piñas','Makati','Malabon','Mandaluyong','Manila','Marikina','Muntinlupa','Navotas',
+                'Parañaque','Pasay','Pasig','Pateros','Quezon City','San Juan','Taguig','Valenzuela');
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS place text GENERATED ALWAYS AS (area || coalesce(', ' || province, '')) STORED;
+CREATE INDEX IF NOT EXISTS venue_place_idx ON venue (country, province, area) WHERE status = 'active';

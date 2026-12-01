@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { CourtFields } from "@/components/portal/CourtFields";
+import { LocationFields } from "@/components/portal/LocationFields";
 import { Flash, PortalHeader } from "@/components/portal/Portal";
-import { METRO_AREAS } from "@/lib/server/form";
 import { requireUser } from "@/lib/server/session";
 import { createVenue } from "../actions";
 
@@ -24,16 +24,8 @@ export default async function NewVenuePage({ searchParams }: { searchParams: Pro
             <fieldset className="form-section">
               <legend><h2>Venue</h2></legend>
               <div className="field"><label htmlFor="name">Venue name</label><input id="name" name="name" className="input" required maxLength={80} /></div>
-              <div className="field-row">
-                <div className="field">
-                  <label htmlFor="area">City</label>
-                  <select id="area" name="area" className="select" required defaultValue="">
-                    <option value="" disabled>Choose…</option>
-                    {METRO_AREAS.map((a) => <option key={a}>{a}</option>)}
-                  </select>
-                </div>
-                <div className="field"><label htmlFor="phone">Contact number</label><input id="phone" name="phone" className="input" inputMode="tel" placeholder="0917 123 4567" required /></div>
-              </div>
+              <LocationFields />
+              <div className="field"><label htmlFor="phone">Contact number</label><input id="phone" name="phone" className="input" inputMode="tel" placeholder="0917 123 4567" required /></div>
               <div className="field"><label htmlFor="address">Full address</label><input id="address" name="address" className="input" required maxLength={200} /></div>
               <div className="field"><label htmlFor="description">About the venue (optional)</label><textarea id="description" name="description" className="input textarea" maxLength={600} /></div>
             </fieldset>

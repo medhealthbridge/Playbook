@@ -1,0 +1,6 @@
+dark /venues?where=pasig: no violations
+dark /venue/new: no violations
+dark /venue/new#metro: no violations
+light /venues?where=pasig: no violations
+light /venue/new: no violations
+light /venue/new#metro: no violations

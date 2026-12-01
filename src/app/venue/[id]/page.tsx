@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Venue dashboard — Playbook", robot
 export const dynamic = "force-dynamic";
 
 type Venue = {
-  id: string; name: string; area: string; address: string; phone: string | null; description: string | null; status: string; status_reason: string | null;
+  id: string; name: string; place: string; address: string; phone: string | null; description: string | null; status: string; status_reason: string | null;
   plan: string; trial_ends_at: string | null; open_time: string; close_time: string; deposit_percent: number; free_cancel_hours: number; created_at: string;
 };
 type Court = { id: string; name: string; kind: string; sports: string[]; indoor: boolean; hourly_rate_cents: number; active: boolean };
@@ -35,7 +35,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
   const sp = await searchParams;
   const { role } = await requireVenueRole(id, "staff");
   const venue = await q1<Venue>(
-    "SELECT id, name, area, address, phone, description, status, status_reason, plan, trial_ends_at, to_char(open_time,'HH24:MI') AS open_time, to_char(close_time,'HH24:MI') AS close_time, deposit_percent, free_cancel_hours, created_at FROM venue WHERE id = $1",
+    "SELECT id, name, place, address, phone, description, status, status_reason, plan, trial_ends_at, to_char(open_time,'HH24:MI') AS open_time, to_char(close_time,'HH24:MI') AS close_time, deposit_percent, free_cancel_hours, created_at FROM venue WHERE id = $1",
     [id],
   );
   if (!venue) notFound();
@@ -57,7 +57,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
   return (
     <main id="main" className="app-shell">
       <PortalHeader
-        eyebrow={`${venue.area} · ${role}`}
+        eyebrow={`${venue.place} · ${role}`}
         title={venue.name}
         actions={<><VenueStatus status={venue.status} /><Link href="/venue" className="btn btn-xs btn-ghost">All venues</Link></>}
         tabs={tabs}

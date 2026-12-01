@@ -3702,3 +3702,7 @@ a.sport-card:hover {
 .consent-box {
   margin-bottom: 4px;
 }
+
+/* Venue search by place */
+.where-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.where-form .input { flex: 1 1 240px; max-width: 380px; }

@@ -11,7 +11,8 @@ answer, not on what the UI hides.
    `node tests/qa/seed.js` (writes `seed.json`)
 3. Run: `node tests/qa/quality.js` (hold limits, webhooks, headers), then `QA_SERVER_LOG=server.log node tests/qa/qa.js`
    (qa.js changes player2's password in its reset test, so run quality.js first or re-seed).
-4. Clean up QA data afterwards (only `@playbook.test` users and their venues).
+4. Clean up QA data afterwards: `node tests/qa/cleanup.js --confirm-dev` (only `@playbook.test` users and their venues, dev database only).
+   Also run `node tests/qa/location.js` (locations: provinces, cities, search; needs no seed).
 
 `PLATFORM_ADMIN_EMAILS` must include `admin-test@playbook.test`: the seed checks that an unconfirmed
 form sign-up of a listed address does **not** become admin (T-AUTH-ADMIN-01), then promotes it directly.

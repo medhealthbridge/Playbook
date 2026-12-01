@@ -10,7 +10,7 @@ export const COPY = {
     { href: "#venues", label: "For venues" },
   ],
   hero: {
-    eyebrow: "Courts · Tables · Pitches — Metro Manila",
+    eyebrow: "Courts · Tables · Pitches — Philippines",
     headline: "Your next game starts here.",
     body: "Find a court or table, book your time, and bring your people. Or join open play and get matched with players of your level.",
     primary: "Book a slot",

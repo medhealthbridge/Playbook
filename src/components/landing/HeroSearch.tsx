@@ -3,14 +3,18 @@ import { useState, type FormEvent } from "react";
 import { SPORTS } from "@/content/sports";
 import type { SportId } from "@/lib/booking/types";
 import { useBooking } from "@/lib/ui/BookingLauncher";
+import { useLiveVenues } from "@/lib/ui/useLiveVenues";
 
 export function HeroSearch() {
   const { open } = useBooking();
   const [sport, setSport] = useState<SportId | "">("pickleball");
+  const [where, setWhere] = useState("");
+  const live = useLiveVenues();
+  const places = [...new Set((live ?? []).flatMap((v) => [v.province, v.area]).filter((x): x is string => !!x))];
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    open({ sportId: sport || undefined });
+    open({ sportId: sport || undefined, where });
   };
 
   return (
@@ -25,8 +29,13 @@ export function HeroSearch() {
           ))}
         </select>
       </div>
+      <div className="field">
+        <label htmlFor="hs-where">Where (optional)</label>
+        <input id="hs-where" className="input" list="hs-places" value={where} onChange={(e) => setWhere(e.target.value)} maxLength={60} autoComplete="off" placeholder="City or province, for example Cebu" />
+        <datalist id="hs-places">{places.map((x) => <option key={x} value={x} />)}</datalist>
+      </div>
       <button type="submit" className="btn">Book a slot</button>
-      <span className="hint">Venues across Metro Manila. Pick your date and time on the venue page.</span>
+      <span className="hint">Venues across the Philippines. Pick your date and time on the venue page.</span>
     </form>
   );
 }

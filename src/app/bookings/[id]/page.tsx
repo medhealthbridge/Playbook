@@ -77,7 +77,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
           <section className="app-card">
             <dl className="kv">
               <dt>When</dt><dd>{formatDate(b.date)}, {formatRange(b.start_min, b.end_min)}</dd>
-              <dt>Where</dt><dd>{court?.name} · {v.area}<br /><span className="hint">{v.address}</span></dd>
+              <dt>Where</dt><dd>{court?.name} · {v.place}<br /><span className="hint">{v.address}</span></dd>
               <dt>Sport</dt><dd>{sport}</dd>
               <dt>Booked by</dt><dd>{b.customer_name}{b.customer_email ? ` · ${b.customer_email}` : ""}</dd>
               {b.party_size && (<><dt>Players</dt><dd>{b.party_size}</dd></>)}

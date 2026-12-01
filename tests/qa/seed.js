@@ -8,7 +8,7 @@ const U = {
 const go = async (p, sel) => { await Promise.all([p.waitForNavigation({ timeout: 30000 }), p.click(sel)]); };
 async function makeVenue(page, name, courts) {
   await page.goto(`${B}/venue/new`);
-  await page.fill('#name', name); await page.selectOption('#area', 'Pasig'); await page.fill('#phone', '0917 123 4567');
+  await page.fill('#name', name); await page.selectOption('#province', 'Metro Manila'); await page.selectOption('#area', 'Pasig'); await page.fill('#phone', '0917 123 4567');
   await page.fill('#address', `1 ${name} Street, Pasig City`); await page.fill('#business_name', `${name} Inc.`); await page.fill('#business_reg_no', 'DTI-7654321');
   for (let i = 0; i < courts; i++) { await page.fill(`input[name=court_name_${i}]`, `${name} Court ${i + 1}`); await page.selectOption(`select[name=court_sport_${i}]`, 'pickleball'); await page.fill(`input[name=court_rate_${i}]`, '500'); }
   await page.check('input[name=agree]'); await page.check('input[name=agree_privacy]'); await go(page, 'button:has-text("Submit for review")');

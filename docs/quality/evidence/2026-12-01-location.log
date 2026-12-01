@@ -1,0 +1,13 @@
+PASS T-LOC-01 Cebu venue: city typed in lower case is stored in its proper spelling, with a place label :: 303 /venue/004fd514-d111-4d7f-8ea3-d4f0de4d4 -> {"area":"Cebu City","province":"Cebu","country":"PH","place":"Cebu City, Cebu","status":"pending"}
+PASS T-LOC-02 A town that is not on the suggestion list can still be typed :: {"area":"Poblacion Newtown","province":"Cebu","country":"PH","place":"Poblacion Newtown, Cebu","status":"pending"}
+PASS T-LOC-03 Metro Manila is a fixed list: Pasig accepted (any case), a Cebu city under Metro Manila refused :: bad="Choose the city in Metro Manila." good={"area":"Pasig","province":"Metro Manila","country":"PH","place":"Pasig, Metro Manila","status":"pending"}
+PASS T-LOC-04 Server refuses a bad province, country, empty or script-like city, too-short and too-long city; nothing is saved :: province Atlantis: Choose the province. | country US (not open): Choose a country from the list. | country empty falls back to PH but province empty is refused:
+PASS T-LOC-05 Every Metro Manila city and a spread of provinces round-trip through the data file :: 83 provinces, 1597 cities; Cebu has Cebu City and Lapu-Lapu City, Davao del Sur has Davao City
+PASS T-LOC-06 Search by place on /venues: by city, by province, by venue name; wildcards are literal; unknown place shows a clear empty state :: cebu:true/false pasig:true named:true %:false none:true
+PASS T-LOC-07 Public venues API carries area, province and the place label :: {"area":"Cebu City","province":"Cebu","place":"Cebu City, Cebu"}
+PASS T-LOC-08 No venue is left without a province or place after the migration :: 0 venue(s) missing a province or place
+PASS T-LOC-09 Venue form: province list, Metro Manila becomes a city list, other provinces suggest their cities :: provinces 83, Metro Manila options 17, Benguet suggestions 14 (Baguio City: true)
+PASS T-LOC-10 Homepage search passes "Where" to the venues page :: /venues?sport=pickleball&where=Cebu
+PASS T-LOC-11 Pages no longer say Metro Manila only :: mentions Philippines: true
+
+SUMMARY 11 pass / 11

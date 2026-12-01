@@ -47,3 +47,31 @@ Observed live: new service worker served; `/`, `/login` 200; `/signup` loaded 4/
 with the consent box present. Rapid scripted curl bursts from the cloud container were intermittently answered
 403 with `x-vercel-mitigated: deny` (Vercel's default platform protection; the project has no custom firewall rules).
 Not exercised live: the admin rule itself (testing it would mean registering the owner's address).
+
+
+## 2026-12-01 — locations: the whole Philippines (T3)
+
+Candidate: working tree on `claude/intelligent-hypatia-31h4zi` after 06864f9. Environment: local production build against
+the Neon `dev` branch (endpoint ep-rapid-queen-b3zi6t9u), QA data cleaned with `tests/qa/cleanup.js --confirm-dev` and re-seeded.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types | `npm run lint` | exit 0; 0 errors, 1 known warning | VERIFIED | evidence/2026-12-01-lint.log |
+| Unit (engine) | `npm test` | 27/27 | VERIFIED | evidence/2026-12-01-unit.log |
+| Seed + T-AUTH-ADMIN-01 | `node tests/qa/seed.js` | PASS (venue form via province + city fields) | VERIFIED | evidence/2026-12-01-seed.log |
+| Holds, webhooks, headers | `node tests/qa/quality.js` | 9/9 | VERIFIED | evidence/2026-12-01-quality.log |
+| Auth, permissions, isolation, workflows | `node tests/qa/qa.js` | 38/38 | VERIFIED | evidence/2026-12-01-qa.log |
+| Business model | `node tests/qa/model.js` | 19/19 | VERIFIED | evidence/2026-12-01-model.log |
+| Locations (new) | `node tests/qa/location.js` | 11/11 (T-LOC-01..11) | VERIFIED | evidence/2026-12-01-location.log |
+| Accessibility (axe, WCAG 2.2 AA rules) | `/venues?where=`, `/venue/new` (both Metro Manila and other province), dark + light | 0 violations | VERIFIED (automated only) | evidence/2026-12-01-axe.log |
+| Migration on dev | `scripts/migrate.mjs` | columns `country`, `province`, generated `place` present; both existing venues backfilled to Metro Manila | VERIFIED | (query output in session) |
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-01-1 | Low | An over-long city name was accepted and silently cut to 60 letters, because the form reader truncated the value before the length check (same pattern as the country field, fixed earlier in this change). | Read up to 120 characters so the check sees the real length and refuses. | T-LOC-04 |
+| F-2026-12-01-2 | Low | The "no venues" heading was rendered as several text pieces. | One string. | T-LOC-06 |
+
+Not verified: production migration and live behaviour (see "Deployed" below once done); venues outside the Philippines
+(deliberately not open, see docs/INTERNATIONAL.md); screen reader.

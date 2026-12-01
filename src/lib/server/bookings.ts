@@ -7,7 +7,7 @@ import { audit, q, q1, tx } from "./db";
 import { cutSettings, venuePaused } from "./billing";
 
 export type VenueRow = {
-  id: string; slug: string; name: string; area: string; address: string; phone: string | null; description: string | null; status: string;
+  id: string; slug: string; name: string; area: string; province: string | null; country: string; place: string; address: string; phone: string | null; description: string | null; status: string;
   open_time: string; close_time: string; deposit_percent: number; free_cancel_hours: number; allow_pay_at_venue: boolean;
   paymongo_public_key: string | null; paymongo_connected_at: string | null;
 };
@@ -24,7 +24,7 @@ export type BookingRow = {
   checked_in_at: string | null; cancelled_at: string | null; cancel_reason: string | null; created_at: string;
 };
 
-const VENUE_COLS = `id, slug, name, area, address, phone, description, status, to_char(open_time,'HH24:MI') AS open_time, to_char(close_time,'HH24:MI') AS close_time,
+const VENUE_COLS = `id, slug, name, area, province, country, place, address, phone, description, status, to_char(open_time,'HH24:MI') AS open_time, to_char(close_time,'HH24:MI') AS close_time,
   deposit_percent, free_cancel_hours, allow_pay_at_venue, paymongo_public_key, paymongo_connected_at`;
 const BOOKING_COLS = `id, ref, venue_id, resource_id, user_id, customer_name, customer_email, customer_phone, sport, to_char(date,'YYYY-MM-DD') AS date,
   start_min, end_min, status, hold_expires_at, source, price_cents, deposit_cents, paid_cents, payment_status, platform_fee_cents, pay_method,
@@ -39,7 +39,8 @@ export async function expireHolds() {
 }
 
 
-export const publicVenues = (sport?: string) =>
+/** `where` matches the city, province or venue name (case-insensitive, partial). */
+export const publicVenues = (sport?: string, where?: string) =>
   q<VenueRow & { courts: number; from_cents: number; sports: string[] }>(
     `SELECT ${VENUE_COLS},
             (SELECT count(*)::int FROM resource r WHERE r.venue_id = venue.id AND r.active) AS courts,
@@ -48,10 +49,15 @@ export const publicVenues = (sport?: string) =>
        FROM venue
       WHERE status = 'active'
         AND EXISTS (SELECT 1 FROM resource r WHERE r.venue_id = venue.id AND r.active AND ($1::text IS NULL OR $1 = ANY(r.sports)))
+        AND ($2::text IS NULL OR place ILIKE '%' || $2 || '%' ESCAPE '\\' OR name ILIKE '%' || $2 || '%' ESCAPE '\\')
       ORDER BY name
       LIMIT 200`,
-    [sport ?? null],
+    [sport ?? null, where ? where.replace(/[\\%_]/g, "\\$&") : null],
   );
+
+/** Cities and provinces that have a live venue, for the "Where" suggestions. */
+export const venuePlaces = () =>
+  q<{ area: string; province: string | null }>(`SELECT DISTINCT area, province FROM venue WHERE status = 'active' ORDER BY province NULLS LAST, area`);
 
 export const venueBySlug = (slug: string) => q1<VenueRow>(`SELECT ${VENUE_COLS} FROM venue WHERE slug = $1`, [slug]);
 export const venueById = (id: string) => q1<VenueRow>(`SELECT ${VENUE_COLS} FROM venue WHERE id = $1`, [id]);

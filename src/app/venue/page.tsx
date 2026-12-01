@@ -26,12 +26,12 @@ export default async function VenuesPage({ searchParams }: { searchParams: Promi
             <section className="app-card">
               <div className="table-wrap">
                 <table className="data-table">
-                  <thead><tr><th scope="col">Venue</th><th scope="col">City</th><th scope="col">Status</th><th scope="col">Your role</th></tr></thead>
+                  <thead><tr><th scope="col">Venue</th><th scope="col">Location</th><th scope="col">Status</th><th scope="col">Your role</th></tr></thead>
                   <tbody>
                     {venues.map((v) => (
                       <tr key={v.id}>
                         <td><Link href={`/venue/${v.id}`}><strong>{v.name}</strong></Link></td>
-                        <td>{v.area}</td>
+                        <td>{v.place}</td>
                         <td><VenueStatus status={v.status} /></td>
                         <td>{v.role}</td>
                       </tr>

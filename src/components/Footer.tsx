@@ -12,7 +12,7 @@ export function Footer() {
         <div className="cols">
           <div>
             <Wordmark height={28} />
-            <p style={{ marginTop: 12, maxWidth: "34ch" }}>{COPY.brandLine} Courts, tables and pitches across Metro Manila.</p>
+            <p style={{ marginTop: 12, maxWidth: "34ch" }}>{COPY.brandLine} Courts, tables and pitches across the Philippines.</p>
           </div>
           <div>
             <h4>Players</h4>

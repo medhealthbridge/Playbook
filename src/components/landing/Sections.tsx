@@ -141,7 +141,7 @@ export function VenueDiscovery() {
                 <article key={v.slug} className="venue-card">
                   <div>
                     <h3>{v.name}</h3>
-                    <p className="loc">{v.area} · Open {v.open}–{v.close}</p>
+                    <p className="loc">{v.place} · Open {v.open}–{v.close}</p>
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {v.sports.map((id) => <span key={id} className="badge">{SPORTS.find((x) => x.id === id)?.name ?? id}</span>)}

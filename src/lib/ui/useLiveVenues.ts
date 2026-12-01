@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 
 export interface LiveVenue {
-  slug: string; name: string; area: string; open: string; close: string; courts: number; fromCents: number;
+  slug: string; name: string; area: string; province: string | null; place: string; open: string; close: string; courts: number; fromCents: number;
   sports: string[]; payOnline: boolean; depositPercent: number;
 }
 

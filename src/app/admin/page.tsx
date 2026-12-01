@@ -161,8 +161,8 @@ async function Transactions({ show }: { show?: string }) {
 
 async function Venues({ filter }: { filter?: string }) {
   const status = ["pending", "active", "suspended", "rejected"].includes(filter ?? "") ? filter : null;
-  const venues = await q<{ id: string; name: string; area: string; status: string; status_reason: string | null; plan: string; business_name: string; business_reg_no: string; phone: string; created_at: string; owner: string | null; owner_email: string | null; courts: number }>(
-    `SELECT v.id, v.name, v.area, v.status, v.status_reason, v.plan, v.business_name, v.business_reg_no, v.phone, v.created_at,
+  const venues = await q<{ id: string; name: string; place: string; status: string; status_reason: string | null; plan: string; business_name: string; business_reg_no: string; phone: string; created_at: string; owner: string | null; owner_email: string | null; courts: number }>(
+    `SELECT v.id, v.name, v.place, v.status, v.status_reason, v.plan, v.business_name, v.business_reg_no, v.phone, v.created_at,
             u.name AS owner, u.email AS owner_email,
             (SELECT count(*)::int FROM resource r WHERE r.venue_id=v.id) AS courts
        FROM venue v
@@ -187,7 +187,7 @@ async function Venues({ filter }: { filter?: string }) {
             <tbody>
               {venues.map((v) => (
                 <tr key={v.id}>
-                  <td><Link href={`/venue/${v.id}`}><strong>{v.name}</strong></Link><br /><span className="hint">{v.area} · {v.courts} courts · {when(v.created_at)}</span></td>
+                  <td><Link href={`/venue/${v.id}`}><strong>{v.name}</strong></Link><br /><span className="hint">{v.place} · {v.courts} courts · {when(v.created_at)}</span></td>
                   <td>{v.business_name}<br /><span className="hint">Reg. {v.business_reg_no} · {v.phone}</span></td>
                   <td>{v.owner ?? "—"}<br /><span className="hint">{v.owner_email}</span></td>
                   <td><VenueStatus status={v.status} />{v.status_reason && <><br /><span className="hint">{v.status_reason}</span></>}</td>

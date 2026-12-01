@@ -2,7 +2,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { audit, q, q1, tx } from "@/lib/server/db";
-import { METRO_AREAS, int, pesoToCents, slugify, str } from "@/lib/server/form";
+import { checkLocation, normalizeCity } from "@/lib/geo/places";
+import { int, pesoToCents, slugify, str } from "@/lib/server/form";
 import { requireUser, requireVenueRole, type VenueRole } from "@/lib/server/session";
 import { SPORTS } from "@/content/sports";
 import { BookingError, confirmBooking, expireHolds, venueById, venueResources } from "@/lib/server/bookings";
@@ -28,7 +29,10 @@ function readCourt(f: FormData, i: number) {
 export async function createVenue(formData: FormData) {
   const user = await requireUser("/venue/new");
   const name = str(formData, "name", 80);
-  const area = str(formData, "area", 40);
+  const country = str(formData, "country", 8).toUpperCase() || "PH";
+  // Read well past the limits so an over-long value is refused by checkLocation, not silently cut short.
+  const province = str(formData, "province", 120);
+  const area = normalizeCity(str(formData, "area", 120), province);
   const address = str(formData, "address", 200);
   const phone = str(formData, "phone", 30);
   const businessName = str(formData, "business_name", 120);
@@ -40,9 +44,10 @@ export async function createVenue(formData: FormData) {
   const cancelHours = int(formData, "free_cancel_hours", 24);
   const courts = [0, 1, 2, 3, 4, 5].map((i) => readCourt(formData, i)).filter((c): c is NonNullable<ReturnType<typeof readCourt>> => !!c);
 
+  const placeError = checkLocation(country, province, area);
   const err =
     name.length < 3 ? "Enter the venue name." :
-    !METRO_AREAS.includes(area) ? "Choose the city." :
+    placeError ? placeError :
     address.length < 8 ? "Enter the full address." :
     !/^\+?[\d\s-]{7,}$/.test(phone) ? "Enter a contact number." :
     businessName.length < 3 ? "Enter the registered business name." :
@@ -63,9 +68,9 @@ export async function createVenue(formData: FormData) {
 
   const venueId = await tx(async (run) => {
     const [v] = await run<{ id: string }>(
-      `INSERT INTO venue (slug, name, area, address, phone, description, business_name, business_reg_no, open_time, close_time, deposit_percent, free_cancel_hours, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [slug, name, area, address, phone, description || null, businessName, regNo, open, close, deposit, cancelHours, user.id],
+      `INSERT INTO venue (slug, name, country, province, area, address, phone, description, business_name, business_reg_no, open_time, close_time, deposit_percent, free_cancel_hours, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [slug, name, country, province, area, address, phone, description || null, businessName, regNo, open, close, deposit, cancelHours, user.id],
     );
     await run("INSERT INTO venue_member (venue_id, user_id, role) VALUES ($1, $2, 'owner')", [v.id, user.id]);
     let i = 0;
@@ -77,7 +82,7 @@ export async function createVenue(formData: FormData) {
     }
     return v.id;
   });
-  await audit(user.id, "venue.create", "venue", venueId, { name, area });
+  await audit(user.id, "venue.create", "venue", venueId, { name, area, province, country });
   redirect(`/venue/${venueId}?ok=${encodeURIComponent("Venue submitted. We'll review it and email you once it's approved.")}`);
 }
 

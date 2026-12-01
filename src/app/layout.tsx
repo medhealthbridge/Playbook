@@ -24,14 +24,14 @@ export const metadata: Metadata = {
     url: "/",
     siteName: "Playbook",
     title: "Playbook — Book. Play. Replay.",
-    description: "Book courts, tables and pitches in Metro Manila. Keep your best moments with highlights at participating venues.",
+    description: "Book courts, tables and pitches across the Philippines. Keep your best moments with highlights at participating venues.",
     images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Playbook — Book. Play. Replay." }],
     locale: "en_PH",
   },
   twitter: {
     card: "summary_large_image",
     title: "Playbook — Book. Play. Replay.",
-    description: "Book courts, tables and pitches in Metro Manila. Keep your best moments with highlights at participating venues.",
+    description: "Book courts, tables and pitches across the Philippines. Keep your best moments with highlights at participating venues.",
     images: ["/og-image.png"],
   },
 };

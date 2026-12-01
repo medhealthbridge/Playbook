@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 type Inv = {
   id: string; number: string; venue_id: string; period_start: string; period_end: string; plan: string; subscription_cents: number; open_play_count: number; open_play_fee_cents: number; booking_count: number;
   booking_fee_cents: number; total_cents: number; status: string; due_date: string; paid_at: string | null; paid_via: string | null; checkout_session_id: string | null;
-  created_at: string; venue: string; business_name: string | null; address: string; area: string;
+  created_at: string; venue: string; business_name: string | null; address: string; place: string;
 };
 
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string; invoiceId: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
@@ -25,7 +25,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const load = () => q1<Inv>(
     `SELECT i.id, i.number, i.venue_id, to_char(i.period_start,'Mon DD, YYYY') AS period_start, to_char(i.period_end,'Mon DD, YYYY') AS period_end, i.plan,
             i.subscription_cents, i.open_play_count, i.open_play_fee_cents, i.booking_count, i.booking_fee_cents, i.total_cents, i.status, to_char(i.due_date,'Mon DD, YYYY') AS due_date, i.paid_at, i.paid_via,
-            i.checkout_session_id, i.created_at, v.name AS venue, v.business_name, v.address, v.area
+            i.checkout_session_id, i.created_at, v.name AS venue, v.business_name, v.address, v.place
        FROM invoice i JOIN venue v ON v.id=i.venue_id WHERE i.id=$1 AND i.venue_id=$2`,
     [invoiceId, id],
   );

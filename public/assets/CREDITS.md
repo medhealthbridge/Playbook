@@ -116,3 +116,9 @@ All programmatically generated content is original procedural output from this t
 | Files | Source | Notes |
 |---|---|---|
 | `public/assets/props/cars/{sedan,suv}_{front,hero,side,rear_3quarter,rear}.webp` | studio reference images supplied by the owner (Google Drive) | cut out of the backdrop and cropped at the tyre line by `scripts/make_car_cutouts.py` |
+
+## Philippine provinces, cities and municipalities (2026-12-01)
+
+| File | Source | Notes |
+|---|---|---|
+| `src/lib/geo/ph-places.json` | Names only, from the Philippine Standard Geographic Code (Philippine Statistics Authority, 2019 edition), as republished by [flores-jacob/philippine-regions-provinces-cities-municipalities-barangays](https://github.com/flores-jacob/philippine-regions-provinces-cities-municipalities-barangays) | MIT License, Copyright (c) 2018 Jacob Flores. Cleaned and updated by `scripts/make_ph_places.py` (display names, Metro Manila fixed to 17 cities, Davao de Oro, Maguindanao split). The 2019 data predates a few new towns, so the form accepts typed names too. |

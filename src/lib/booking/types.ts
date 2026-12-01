@@ -47,7 +47,7 @@ export interface Resource {
 export interface Venue {
   id: string;
   name: string;
-  area: string; // "Quezon City"
+  area: string; // city or town, "Quezon City"
   address: string;
   open: string; // "06:00"
   close: string; // "23:00"

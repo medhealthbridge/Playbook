@@ -55,7 +55,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
 
   return (
     <main id="main" className="app-shell">
-      <PortalHeader eyebrow={`${venue.area} · open ${venue.open_time}–${venue.close_time}`} title={venue.name} actions={
+      <PortalHeader eyebrow={`${venue.place} · open ${venue.open_time}–${venue.close_time}`} title={venue.name} actions={
         <>
           <form action={toggleFollow}><input type="hidden" name="venue_id" value={venue.id} /><input type="hidden" name="slug" value={slug} /><button className={`btn btn-xs ${following ? "btn-ghost" : ""}`} type="submit">{following ? "Following ✓" : "Follow"}</button></form>
           <Link href="/venues" className="btn btn-xs btn-ghost">All venues</Link>
@@ -144,7 +144,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
               )}
               <section className="app-card">
                 <h3>About</h3>
-                <p>{venue.description || `${venue.name} in ${venue.area}.`}</p>
+                <p>{venue.description || `${venue.name} in ${venue.place}.`}</p>
                 <p className="hint">{venue.address}{venue.phone ? ` · ${venue.phone}` : ""}</p>
               </section>
             </aside>

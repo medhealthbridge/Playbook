@@ -7,6 +7,8 @@ import type { SportId } from "../booking/types.ts";
 
 export interface BookingPrefill {
   sportId?: SportId;
+  /** City or province to search in. */
+  where?: string;
 }
 
 interface Ctx {
@@ -17,7 +19,12 @@ const BookingCtx = createContext<Ctx | null>(null);
 
 export function BookingLauncherProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const open = useCallback((p: BookingPrefill = {}) => router.push(p.sportId ? `/venues?sport=${p.sportId}` : "/venues"), [router]);
+  const open = useCallback((p: BookingPrefill = {}) => {
+    const params = new URLSearchParams();
+    if (p.sportId) params.set("sport", p.sportId);
+    if (p.where?.trim()) params.set("where", p.where.trim().slice(0, 60));
+    router.push(params.size ? `/venues?${params}` : "/venues");
+  }, [router]);
   const value = useMemo(() => ({ open }), [open]);
   return <BookingCtx.Provider value={value}>{children}</BookingCtx.Provider>;
 }

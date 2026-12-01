@@ -27,7 +27,7 @@ export default async function PlayPage({ params, searchParams }: { params: Promi
   if (!s) notFound();
   const [auth, venue, players, games] = await Promise.all([
     getSession(),
-    q1<{ name: string; slug: string; area: string }>("SELECT name, slug, area FROM venue WHERE id=$1", [s.venue_id]),
+    q1<{ name: string; slug: string; place: string }>("SELECT name, slug, place FROM venue WHERE id=$1", [s.venue_id]),
     sessionPlayers(s.id),
     liveGames(s.id),
   ]);
@@ -65,7 +65,7 @@ export default async function PlayPage({ params, searchParams }: { params: Promi
   return (
     <main id="main" className="app-shell">
       {s.status === "live" && me && <AutoRefresh seconds={10} />}
-      <PortalHeader eyebrow={`${venue?.name ?? ""} · ${venue?.area ?? ""}`} title={s.title} />
+      <PortalHeader eyebrow={`${venue?.name ?? ""} · ${venue?.place ?? ""}`} title={s.title} />
       <div className="app-body">
         <div className="container app-stack" style={{ maxWidth: 640 }}>
           <Flash ok={paidNote ?? sp.ok} error={sp.error} />

@@ -120,3 +120,11 @@ Environment: local production build against the Neon `dev` branch, QA fixtures c
 The failing run is kept: evidence/2026-12-03-reg-qa-FAILED-before-test-fixes.log (36/38; T-A8 and T-V1).
 
 Not verified: a real database failure during save (F-2026-12-03-4); other long forms (venue settings) still reload on error, but none has more than a few fields.
+
+### Deployed (registration form, 2026-12-03)
+
+Commit c6ebfff deployed (dpl_2PoDnbMyecWExYgTBPRHp4y1iVBD); no database change. Observed live: signed in as a test account, the venue form
+submitted with a bad price ("abc") was refused with "Enter an hourly rate for “Court One” as a number above zero, for example 500."; every
+field kept its value (name, province, city, address, description, business name, court, rate, ticked agreements), the cursor was on the rate
+field, no page errors. Production still has one venue (Test Pickle Club): the check created nothing.
+Rollback: redeploy the previous deployment; nothing in the database depends on this change.

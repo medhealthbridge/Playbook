@@ -24,7 +24,8 @@ const form = (over = {}) => ({
   const fields = await captureForm(u.page, u.page.locator('form:has(#name)'));
   const post = (over) => replay(u.page, `${B}/venue/new`, fields, form(over));
   const venue = async (name) => (await db(`SELECT area, province, country, place, status FROM venue WHERE name = $1`, [name]))[0];
-  const errorOf = (r) => decodeURIComponent((r.location.match(/error=([^&]*)/) || [])[1] || '').replace(/\+/g, ' ');
+  // the form answers an error with the page itself, the message in its alert
+  const errorOf = (r) => ((r.body.match(/role="alert">([^<]*)</) || [])[1] || '').replace(/&#x27;|&#39;/g, "'");
 
   await check('T-LOC-01', 'Cebu venue: city typed in lower case is stored in its proper spelling, with a place label', async () => {
     const r = await post({ name: 'LocQA Cebu Court' });

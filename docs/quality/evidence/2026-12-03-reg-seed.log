@@ -1,0 +1,14 @@
+PASS T-AUTH-ADMIN-01: unconfirmed form sign-up of a listed admin email got role "user"
+{"venueA":"89b5ee08-09d5-40e9-ba1a-859bcc86c3c2","venueB":"12041bf4-33fd-4ba2-b57a-577493cbcc08","bookingId":"6a4c7b77-9b29-4965-b8db-94e5fa0d064f","sessionId":"cfcdd987-6ecc-495a-ad1f-6833ebbf2558","courtsA":2,"courtsB":1}
+┌─────────┬─────────────────────────────┬─────────┬────────────────────────┐
+│ (index) │ email                       │ role    │ venues                 │
+├─────────┼─────────────────────────────┼─────────┼────────────────────────┤
+│ 0       │ 'admin-test@playbook.test'  │ 'admin' │ null                   │
+│ 1       │ 'banme-qa@playbook.test'    │ 'user'  │ null                   │
+│ 2       │ 'managera-qa@playbook.test' │ 'user'  │ 'Alpha Pickle:manager' │
+│ 3       │ 'ownera-qa@playbook.test'   │ 'user'  │ 'Alpha Pickle:owner'   │
+│ 4       │ 'ownerb-qa@playbook.test'   │ 'user'  │ 'Bravo Pickle:owner'   │
+│ 5       │ 'player1-qa@playbook.test'  │ 'user'  │ null                   │
+│ 6       │ 'player2-qa@playbook.test'  │ 'user'  │ null                   │
+│ 7       │ 'staffa-qa@playbook.test'   │ 'user'  │ 'Alpha Pickle:staff'   │
+└─────────┴─────────────────────────────┴─────────┴────────────────────────┘

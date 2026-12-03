@@ -1,0 +1,14 @@
+(node:2177) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> playbook@0.1.0 lint
+> eslint src && tsc --noEmit
+
+(node:2189) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+/home/user/Playbook/src/components/landing/Cinematic.tsx
+  174:6  warning  React Hook useEffect has a missing dependency: 'syncRender'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 1 problem (0 errors, 1 warning)
+

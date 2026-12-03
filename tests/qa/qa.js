@@ -1,5 +1,5 @@
 const { chromium } = require('playwright');
-const { B, PW, db, pool, login, signupApi, captureForm, replay, check, results } = require('./lib');
+const { B, PW, db, pool, login, signupApi, captureForm, replay, check, results, until } = require('./lib');
 const S = require('./seed.json');
 const E = Object.fromEntries(Object.entries(S.U).map(([k, v]) => [k, v[1]]));
 const A = S.venueA, VB = S.venueB;
@@ -65,12 +65,16 @@ const go = async (p, sel) => { await Promise.all([p.waitForNavigation({ timeout:
   S1.player2 = await login(b, E.player2);
   await check('T-A8', 'Banned user cannot sign in; unban restores', async () => {
     const id = (await db(`SELECT id FROM "user" WHERE email=$1`, [E.banme]))[0].id;
+    const isBanned = async () => (await db(`SELECT banned FROM "user" WHERE id=$1`, [id]))[0].banned;
     const a = S1.admin.page; await a.goto(`${B}/admin?tab=users&q=banme`);
     await go(a, `tr:has-text("${E.banme}") >> button:has-text("Ban")`);
+    // wait for the ban itself, not for a navigation event (the page's address can change before the action has finished)
+    const wasBanned = await until(isBanned);
     const banned = await login(b, E.banme);
     await a.goto(`${B}/admin?tab=users&q=banme`); await go(a, `tr:has-text("${E.banme}") >> button:has-text("Unban")`);
+    const wasUnbanned = await until(async () => !(await isBanned()));
     const back = await login(b, E.banme);
-    return [!banned.ok && back.ok, `banned sign-in ${banned.status}, after unban ${back.status}, id ${id.slice(0, 6)}`];
+    return [wasBanned && wasUnbanned && !banned.ok && back.ok, `ban saved ${wasBanned}, banned sign-in ${banned.status}, unban saved ${wasUnbanned}, after unban ${back.status}, id ${id.slice(0, 6)}`];
   });
 
   // ---------------- ACCESS: pages ----------------
@@ -247,9 +251,10 @@ const go = async (p, sel) => { await Promise.all([p.waitForNavigation({ timeout:
     const p = S1.player2.page; await p.goto(`${B}/venue/new`);
     const f = await captureForm(p, p.locator('form'));
     const n0 = (await db('SELECT count(*)::int n FROM venue'))[0].n;
-    const u = await replay(p, `${B}/venue/new`, f, { name: 'No Biz', area: 'Pasig', address: '1 Long Address St', phone: '09171234567', business_name: '', business_reg_no: '', court_name_0: 'C1', court_sport_0: 'pickleball', court_rate_0: '100', agree: 'on' });
+    const u = await replay(p, `${B}/venue/new`, f, { name: 'No Biz', country: 'PH', province: 'Metro Manila', area: 'Pasig', address: '1 Long Address St', phone: '09171234567', business_name: '', business_reg_no: '', court_name_0: 'C1', court_sport_0: 'pickleball', court_rate_0: '100', agree: 'on' });
     const n1 = (await db('SELECT count(*)::int n FROM venue'))[0].n;
-    return [n1 === n0 && /error=/.test(u.location), `venues ${n0}→${n1}, ${decodeURIComponent(u.location).slice(0, 80)}`];
+    const msg = ((u.body.match(/role="alert">([^<]*)</) || [])[1] || '');
+    return [n1 === n0 && /business/i.test(msg), `venues ${n0}→${n1}, message "${msg.slice(0, 70)}"`];
   });
   await check('T-V2', 'Court rate must be positive', async () => {
     const before = await rateA();

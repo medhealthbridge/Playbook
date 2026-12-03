@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { audit, q, q1, tx } from "@/lib/server/db";
 import { checkLocation, normalizeCity } from "@/lib/geo/places";
+import type { VenueFormState } from "@/lib/booking/types";
 import { int, pesoToCents, slugify, str } from "@/lib/server/form";
 import { requireUser, requireVenueRole, type VenueRole } from "@/lib/server/session";
 import { SPORTS } from "@/content/sports";
@@ -23,11 +24,15 @@ function readCourt(f: FormData, i: number) {
   const sport = str(f, `court_sport_${i}`, 30);
   const rate = pesoToCents(f, `court_rate_${i}`);
   if (!name) return null;
-  return { name, sport, rate, indoor: str(f, `court_indoor_${i}`) !== "outdoor" };
+  return { i, name, sport, rate, indoor: str(f, `court_indoor_${i}`) !== "outdoor" };
 }
 
-export async function createVenue(formData: FormData) {
+export async function createVenue(prev: VenueFormState, formData: FormData): Promise<VenueFormState> {
   const user = await requireUser("/venue/new");
+  // Whatever goes wrong, the form gets everything back so nothing has to be typed twice.
+  const values = Object.fromEntries([...formData.entries()].filter(([k, v]) => !k.startsWith("$") && typeof v === "string")) as Record<string, string>;
+  const fail = (error: string, field?: string): VenueFormState => ({ error, field, values, n: (prev?.n ?? 0) + 1 });
+
   const name = str(formData, "name", 80);
   const country = str(formData, "country", 8).toUpperCase() || "PH";
   // Read well past the limits so an over-long value is refused by checkLocation, not silently cut short.
@@ -45,44 +50,53 @@ export async function createVenue(formData: FormData) {
   const courts = [0, 1, 2, 3, 4, 5].map((i) => readCourt(formData, i)).filter((c): c is NonNullable<ReturnType<typeof readCourt>> => !!c);
 
   const placeError = checkLocation(country, province, area);
-  const err =
-    name.length < 3 ? "Enter the venue name." :
-    placeError ? placeError :
-    address.length < 8 ? "Enter the full address." :
-    !/^\+?[\d\s-]{7,}$/.test(phone) ? "Enter a contact number." :
-    businessName.length < 3 ? "Enter the registered business name." :
-    regNo.length < 4 ? "Enter the DTI or SEC registration number." :
-    !/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close) || open >= close ? "Opening hours look wrong." :
-    deposit < 0 || deposit > 100 ? "Deposit must be 0–100%." :
-    courts.length === 0 ? "Add at least one court, table or pitch." :
-    courts.some((c) => !SPORT_IDS.has(c.sport as never)) ? "Choose a sport for each court." :
-    courts.some((c) => !Number.isFinite(c.rate) || c.rate <= 0) ? "Enter an hourly rate for each court." :
-    !formData.get("agree") ? "Please accept the venue agreement." :
-    !formData.get("agree_privacy") ? "Please accept the Privacy Policy." : null;
-  if (err) back("/venue/new", { error: err });
+  if (name.length < 3) return fail("Enter the venue name.", "name");
+  if (placeError) return fail(placeError.message, placeError.field);
+  if (address.length < 8) return fail("Enter the full address.", "address");
+  if (!/^\+?[\d\s-]{7,}$/.test(phone)) return fail("Enter a contact number.", "phone");
+  if (businessName.length < 3) return fail("Enter the registered business name.", "business_name");
+  if (regNo.length < 4) return fail("Enter the DTI or SEC registration number.", "business_reg_no");
+  if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close) || open >= close) return fail("Opening hours look wrong: it must open before it closes.", "open_time");
+  if (deposit < 0 || deposit > 100) return fail("Deposit must be 0–100%.", "deposit_percent");
+  // A row with a sport or a price but no name used to be skipped without a word; say so instead.
+  const nameless = [0, 1, 2, 3, 4, 5].find((i) => !str(formData, `court_name_${i}`, 60) && (str(formData, `court_sport_${i}`, 30) || str(formData, `court_rate_${i}`, 30)));
+  if (nameless !== undefined) return fail(`Row ${nameless + 1} has a sport or price but no name. Add a name, or clear that row.`, `court_name_${nameless}`);
+  if (courts.length === 0) return fail("Add at least one court, table or pitch.", "court_name_0");
+  const noSport = courts.find((c) => !SPORT_IDS.has(c.sport as never));
+  if (noSport) return fail(`Choose a sport for “${noSport.name}”.`, `court_sport_${noSport.i}`);
+  const badRate = courts.find((c) => !Number.isFinite(c.rate) || c.rate <= 0);
+  if (badRate) return fail(`Enter an hourly rate for “${badRate.name}” as a number above zero, for example 500.`, `court_rate_${badRate.i}`);
+  if (!formData.get("agree")) return fail("Please accept the venue agreement.", "agree");
+  if (!formData.get("agree_privacy")) return fail("Please accept the Privacy Policy.", "agree_privacy");
 
   const base = slugify(`${name}-${area}`);
   const taken = await q<{ slug: string }>("SELECT slug FROM venue WHERE slug LIKE $1", [`${base}%`]);
   let slug = base;
   for (let n = 2; taken.some((t) => t.slug === slug); n++) slug = `${base}-${n}`;
 
-  const venueId = await tx(async (run) => {
-    const [v] = await run<{ id: string }>(
-      `INSERT INTO venue (slug, name, country, province, area, address, phone, description, business_name, business_reg_no, open_time, close_time, deposit_percent, free_cancel_hours, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-      [slug, name, country, province, area, address, phone, description || null, businessName, regNo, open, close, deposit, cancelHours, user.id],
-    );
-    await run("INSERT INTO venue_member (venue_id, user_id, role) VALUES ($1, $2, 'owner')", [v.id, user.id]);
-    let i = 0;
-    for (const c of courts) {
-      await run(
-        `INSERT INTO resource (venue_id, name, kind, sports, indoor, hourly_rate_cents, sort) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [v.id, c.name, KIND_FOR[c.sport] ?? "court", [c.sport], c.indoor, c.rate, i++],
+  let venueId: string;
+  try {
+    venueId = await tx(async (run) => {
+      const [v] = await run<{ id: string }>(
+        `INSERT INTO venue (slug, name, country, province, area, address, phone, description, business_name, business_reg_no, open_time, close_time, deposit_percent, free_cancel_hours, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        [slug, name, country, province, area, address, phone, description || null, businessName, regNo, open, close, deposit, cancelHours, user.id],
       );
-    }
-    return v.id;
-  });
-  await audit(user.id, "venue.create", "venue", venueId, { name, area, province, country });
+      await run("INSERT INTO venue_member (venue_id, user_id, role) VALUES ($1, $2, 'owner')", [v.id, user.id]);
+      let i = 0;
+      for (const c of courts) {
+        await run(
+          `INSERT INTO resource (venue_id, name, kind, sports, indoor, hourly_rate_cents, sort) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [v.id, c.name, KIND_FOR[c.sport] ?? "court", [c.sport], c.indoor, c.rate, i++],
+        );
+      }
+      return v.id;
+    });
+  } catch (e) {
+    console.error("createVenue failed", { user: user.id, error: (e as Error).message });
+    return fail("We couldn't save the venue just now. Your answers are still here, please try again in a moment.");
+  }
+  await audit(user.id, "venue.create", "venue", venueId, { name, area, province, country }).catch((e) => console.error("audit failed", (e as Error).message));
   redirect(`/venue/${venueId}?ok=${encodeURIComponent("Venue submitted. We'll review it and email you once it's approved.")}`);
 }
 

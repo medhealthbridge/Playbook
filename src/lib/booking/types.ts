@@ -44,6 +44,18 @@ export interface Resource {
   notes?: string;
 }
 
+/** What the venue registration form gets back from the server when something needs fixing. */
+export interface VenueFormState {
+  /** What to fix, in plain words. */
+  error?: string;
+  /** Name of the form field the error is about, so the form can point at it. */
+  field?: string;
+  /** Everything the person typed, so the form can fill itself back in. */
+  values?: Record<string, string>;
+  /** Counts submissions: lets the form re-fill itself even when the same error repeats. */
+  n: number;
+}
+
 export interface Venue {
   id: string;
   name: string;

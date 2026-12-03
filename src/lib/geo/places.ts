@@ -36,18 +36,24 @@ export function normalizeCity(input: string, province?: string): string {
   return s;
 }
 
-/** An error message for the owner, or null when the place is acceptable. `city` should already be normalized. */
-export function checkLocation(country: string, province: string, city: string): string | null {
+export interface LocationError {
+  /** The form field the message is about. */
+  field: "country" | "province" | "area";
+  message: string;
+}
+
+/** What to fix about the place, or null when it is acceptable. `city` should already be normalized. */
+export function checkLocation(country: string, province: string, city: string): LocationError | null {
   const c = COUNTRIES.find((x) => x.code === country);
-  if (!c || !c.enabled) return "Choose a country from the list.";
+  if (!c || !c.enabled) return { field: "country", message: "Choose a country from the list." };
   if (country === "PH") {
-    if (!PH_PROVINCES.includes(province)) return "Choose the province.";
+    if (!PH_PROVINCES.includes(province)) return { field: "province", message: "Choose the province." };
     // Metro Manila is a fixed set of cities: no free typing, so every venue there is filed the same way.
-    if (province === "Metro Manila" && !PH_PLACES["Metro Manila"].includes(city)) return "Choose the city in Metro Manila.";
+    if (province === "Metro Manila" && !PH_PLACES["Metro Manila"].includes(city)) return { field: "area", message: "Choose the city in Metro Manila." };
   } else if (province.length < 2 || province.length > 60 || !NAME_RE.test(province)) {
-    return "Enter the province or state.";
+    return { field: "province", message: "Enter the province or state." };
   }
-  if (city.length < 2 || city.length > 60 || !NAME_RE.test(city)) return "Enter the city or town.";
+  if (city.length < 2 || city.length > 60 || !NAME_RE.test(city)) return { field: "area", message: "Enter the city or town." };
   return null;
 }
 

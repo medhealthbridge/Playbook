@@ -86,3 +86,37 @@ Commit f88dd7f deployed (dpl_4ua2bSWkXW9WZ8HkTAHGQZEuh9XX). Observed live: `/`, 
 empty state; copy says "across the Philippines"; signed in as a test account, the venue form loaded with 83 provinces,
 17 Metro Manila cities, 53 Cebu suggestions, one country (Philippines), no page errors. No venue was created on production.
 Rollback: the migration is additive, so the previous deployment still runs against the new schema; the snapshot restores the data.
+
+
+## 2026-12-03 — venue registration keeps what was typed (T3)
+
+Reported by the owner: submitting the registration form with a problem ("Enter an hourly rate for each court.") sent them back
+to a blank form and everything typed was lost. Candidate: working tree on `claude/intelligent-hypatia-31h4zi` after f88dd7f.
+Environment: local production build against the Neon `dev` branch, QA fixtures cleaned (`tests/qa/cleanup.js --confirm-dev`) and re-seeded.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types | `npm run lint` | exit 0; 0 errors, 1 known warning | VERIFIED | evidence/2026-12-03-reg-lint.log |
+| Unit (engine) | `npm test` | 27/27 | VERIFIED | evidence/2026-12-03-reg-unit.log |
+| Seed + T-AUTH-ADMIN-01 | `node tests/qa/seed.js` (drives the new form in a browser) | PASS | VERIFIED | evidence/2026-12-03-reg-seed.log |
+| Holds, webhooks, headers | `node tests/qa/quality.js` | 9/9 | VERIFIED | evidence/2026-12-03-reg-quality.log |
+| Auth, permissions, isolation, workflows | `node tests/qa/qa.js` | 38/38 (after two test fixes below) | VERIFIED | evidence/2026-12-03-reg-qa.log |
+| Business model | `node tests/qa/model.js` | 19/19 | VERIFIED | evidence/2026-12-03-reg-model.log |
+| Locations | `node tests/qa/location.js` | 11/11 | VERIFIED | evidence/2026-12-03-reg-location.log |
+| Registration form (new) | `node tests/qa/registration.js`, run 3 times | 5/5 each time (T-REG-01..05) | VERIFIED | evidence/2026-12-03-reg-registration.log |
+| Accessibility (axe, WCAG 2.2 AA rules) | `/venue/new` after a server error, dark + light | 0 violations | VERIFIED (automated only) | evidence/2026-12-03-reg-axe.log |
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-03-1 | Medium (owner-reported) | Any server-side error on the registration form redirected to a blank copy of it; everything typed was lost, and the error scrolled the person to the top without saying which field. | The form is now a client form on `useActionState`: the server returns the error, the field it is about and every typed value; the form refills itself, outlines and focuses that field, and brings the message into view. | T-REG-01 |
+| F-2026-12-03-2 | Low | "Enter an hourly rate for each court" did not say which court, and a price written as "P500", "Php 500" or "500/hr" was refused. | Message names the court; `pesoToCents` accepts ordinary spellings (first number found; no number or a minus sign is still refused). | T-REG-04, T-REG-05 |
+| F-2026-12-03-3 | Low | A court row with a sport or price but no name was silently dropped. | It is now an error naming the row. | T-REG-04 |
+| F-2026-12-03-4 | Low | A database failure while saving would have shown a generic error page and lost the input. | Caught: the form comes back filled in with a retry message; audit-log failure no longer blocks the save. | not exercised (no safe way to fail the database on demand) |
+| F-2026-12-03-5 | Low (test only) | T-A8 (ban / unban) passed or failed by timing: it treated Next.js changing the page address after load as "the click finished", so it sometimes signed in before the ban was saved. The first full run failed on it. | The test waits for the ban and unban to be saved in the database (`until` helper in `tests/qa/lib.js`); assertions unchanged. | T-A8, reproduced in a 4-round loop first |
+| F-2026-12-03-6 | Low (test only) | T-V1 predated provinces: it sent no province, so it was refused for that, not for the missing business details it names. It also read the old redirect address. | Sends a valid Metro Manila location and checks the message names the business details. | T-V1 |
+
+The failing run is kept: evidence/2026-12-03-reg-qa-FAILED-before-test-fixes.log (36/38; T-A8 and T-V1).
+
+Not verified: a real database failure during save (F-2026-12-03-4); other long forms (venue settings) still reload on error, but none has more than a few fields.

@@ -31,13 +31,23 @@ async function captureForm(page, formLocator) {
 }
 /** Invoke a captured server action as the user signed in on `page`: a no-JS form post
  *  (field $ACTION_ID_<id> + fields) to `url`, which must be a route that uses the action.
- *  Waits for the server's answer. Returns { status, location }. */
+ *  Waits for the server's answer. Returns { status, location, body }. */
 async function replay(page, url, fields, overrides = {}) {
   const multipart = {};
   for (const [k, v] of fields) multipart[k] = k in overrides ? overrides[k] : v;
   for (const [k, v] of Object.entries(overrides)) multipart[k] = v;
   const r = await page.context().request.post(url, { multipart, headers: { origin: B }, maxRedirects: 0 });
-  return { status: r.status(), location: r.headers()['location'] || r.headers()['x-action-redirect'] || '' };
+  return { status: r.status(), location: r.headers()['location'] || r.headers()['x-action-redirect'] || '', body: await r.text().catch(() => '') };
+}
+/** Poll until `fn` returns something truthy (or `ms` passes). Use this instead of trusting a navigation event
+ *  or a fixed sleep: Next.js changes the address by itself after a page loads, which can look like "the click finished". */
+async function until(fn, ms = 15000, step = 250) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() - t0 > ms) return v;
+    await new Promise((r) => setTimeout(r, step));
+  }
 }
 const results = [];
 function record(id, what, pass, evidence) {
@@ -48,4 +58,4 @@ async function check(id, what, fn) {
   try { const [pass, ev] = await fn(); record(id, what, pass, ev); }
   catch (e) { record(id, what, false, `ERROR ${e.message.split('\n')[0]}`); }
 }
-module.exports = { B, PW, db, pool, login, signupApi, captureForm, replay, record, check, results, env };
+module.exports = { B, PW, db, pool, login, signupApi, captureForm, replay, record, check, results, env, until };

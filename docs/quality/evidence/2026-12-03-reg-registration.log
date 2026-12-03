@@ -1,0 +1,7 @@
+PASS T-REG-01 A rejected price sends the form back with every field still filled in, the message names the court, and the cursor is on the rate :: msg="Enter an hourly rate for “Pickle One” as a number above zero, for example 500." focus=court_rate_0 invalid=true c0=Pickle One|pickleball|abc|outdoor
+PASS T-REG-02 Fixing only the rate and submitting again works: one venue, rates stored as typed ("P500", "₱1,200.50", "500/hr") :: venues 1; Pickle One=50000, Hoops Two=120050, Table Three=50000
+PASS T-REG-03 The browser stops a named row with no sport or rate before anything is sent :: named row required: sport=true rate=true; empty row required: false; after clearing the name: false
+PASS T-REG-04 Server refuses rates "0", "-5", "abc" and a row with a sport or price but no name; the answer carries the typed values; nothing is saved :: rate 0: "Enter an hourly rate for “Court A” as a number above zero, for example" echoed=true | rate -5: "Enter an hourly rate for “Court A” as a number above ze
+PASS T-REG-05 Server accepts ordinary price spellings and saves the right amount :: "500"->50000 "₱1,200.50"->120050 "P 750"->75000 "Php 600"->60000 "1 500"->150000 "500/hr"->50000 "₱ 2,000 per hour"->200000
+
+SUMMARY 5 pass / 5

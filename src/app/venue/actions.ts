@@ -7,12 +7,15 @@ import type { VenueFormState } from "@/lib/booking/types";
 import { int, pesoToCents, slugify, str } from "@/lib/server/form";
 import { requireUser, requireVenueRole, type VenueRole } from "@/lib/server/session";
 import { SPORTS } from "@/content/sports";
-import { BookingError, confirmBooking, expireHolds, venueById, venueResources } from "@/lib/server/bookings";
+import { BookingError, bookingById, confirmBooking, courtPrice, expireHolds, venueById, venueResources } from "@/lib/server/bookings";
 import { cutCents, makeRef, priceCents } from "@/lib/booking/engine";
 import { encrypt, decrypt } from "@/lib/server/crypto";
 import { PaymongoError, createCheckout, createWebhook, disableWebhook, keyMode, verifySecretKey } from "@/lib/server/paymongo";
 import { cutSettings, platformPaymongo, venuePaused } from "@/lib/server/billing";
 import { setLevel } from "@/lib/server/skills";
+import { manilaToday } from "@/lib/booking/time";
+import { ReceiptError, approveReceipt, cleanImage, qrReady, rejectReceipt, venueQr } from "@/lib/server/receipts";
+import { emailBookingConfirmed } from "@/lib/server/notify";
 
 const SPORT_IDS = new Set(SPORTS.map((s) => s.id));
 const KIND_FOR: Record<string, string> = { billiards: "table", "table-tennis": "table", futsal: "pitch" };
@@ -64,8 +67,8 @@ export async function createVenue(prev: VenueFormState, formData: FormData): Pro
   if (courts.length === 0) return fail("Add at least one court, table or pitch.", "court_name_0");
   const noSport = courts.find((c) => !SPORT_IDS.has(c.sport as never));
   if (noSport) return fail(`Choose a sport for “${noSport.name}”.`, `court_sport_${noSport.i}`);
-  const badRate = courts.find((c) => !Number.isFinite(c.rate) || c.rate <= 0);
-  if (badRate) return fail(`Enter an hourly rate for “${badRate.name}” as a number above zero, for example 500.`, `court_rate_${badRate.i}`);
+  const badRate = courts.find((c) => !Number.isFinite(c.rate) || c.rate < 0);
+  if (badRate) return fail(`Enter an hourly rate for “${badRate.name}”, for example 500. Enter 0 if the court is free.`, `court_rate_${badRate.i}`);
   if (!formData.get("agree")) return fail("Please accept the venue agreement.", "agree");
   if (!formData.get("agree_privacy")) return fail("Please accept the Privacy Policy.", "agree_privacy");
 
@@ -107,7 +110,7 @@ export async function addCourt(formData: FormData) {
   const c = readCourt(formData, 0);
   if (!c) back(path, { error: "Enter a name." });
   if (!SPORT_IDS.has(c!.sport as never)) back(path, { error: "Choose a sport." });
-  if (!Number.isFinite(c!.rate) || c!.rate <= 0) back(path, { error: "Enter an hourly rate." });
+  if (!Number.isFinite(c!.rate) || c!.rate < 0) back(path, { error: "Enter an hourly rate (0 if the court is free)." });
   const r = await q1<{ id: string }>(
     `INSERT INTO resource (venue_id, name, kind, sports, indoor, hourly_rate_cents, sort)
      VALUES ($1,$2,$3,$4,$5,$6,(SELECT coalesce(max(sort),0)+1 FROM resource WHERE venue_id=$1)) RETURNING id`,
@@ -125,7 +128,7 @@ export async function updateCourt(formData: FormData) {
   const path = `/venue/${venueId}?tab=courts`;
   const rate = pesoToCents(formData, "rate");
   const active = str(formData, "active") === "1";
-  if (!Number.isFinite(rate) || rate <= 0) back(path, { error: "Enter a valid hourly rate." });
+  if (!Number.isFinite(rate) || rate < 0) back(path, { error: "Enter a valid hourly rate (0 if the court is free)." });
   const updated = await q("UPDATE resource SET hourly_rate_cents=$1, active=$2, updated_at=now() WHERE id=$3 AND venue_id=$4 RETURNING id", [rate, active, id, venueId]);
   if (updated.length === 0) back(path, { error: "Court not found at this venue." });
   await audit(user.id, "resource.update", "resource", id, { rate, active });
@@ -193,7 +196,7 @@ const hm = (s: string) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
 };
 
-const PAUSED = "New bookings and check-ins are paused until the overdue Playbook statement is paid (see Statements).";
+const PAUSED = "New bookings and check-ins are paused until your Playbook billing is settled (see Statements).";
 
 export async function walkIn(formData: FormData) {
   const venueId = str(formData, "venue_id", 60);
@@ -209,7 +212,7 @@ export async function walkIn(formData: FormData) {
   const r = (await venueResources(venueId)).find((x) => x.id === resourceId);
   if (!r) back(path, { error: "Choose a court." });
   if (!Number.isFinite(start) || dur < 15 || dur > 600) back(path, { error: "Check the start time and duration." });
-  const price = priceCents(r!.hourly_rate_cents, dur);
+  const price = await courtPrice(venueId, r!, date, dur);
   if (await venuePaused(venueId)) back(path, { error: PAUSED });
   await expireHolds(); // an expired online hold must not block the desk
   try {
@@ -218,7 +221,7 @@ export async function walkIn(formData: FormData) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'held','walk_in',$10,0,$11) RETURNING id`,
       [makeRef(), venueId, r!.id, name, phone || null, r!.sports[0], date, start, start + dur, price, user.id],
     );
-    await confirmBooking(row!.id, { method: Number.isFinite(paid) && paid > 0 ? "cash" : "at_venue", paidCents: Number.isFinite(paid) ? paid : 0, actorId: user.id });
+    await confirmBooking(row!.id, { method: price <= 0 ? "free" : Number.isFinite(paid) && paid > 0 ? "cash" : "at_venue", paidCents: Number.isFinite(paid) ? paid : 0, actorId: user.id });
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "23P01") back(path, { error: "That court is already booked at that time." });
@@ -351,11 +354,99 @@ export async function setPayAtVenue(formData: FormData) {
   const { user } = await requireVenueRole(venueId, "manager");
   const allow = str(formData, "allow") === "1";
   const v = await venueById(venueId);
-  if (!allow && !v?.paymongo_connected_at) back(`/venue/${venueId}?tab=payments`, { error: "Connect PayMongo before turning off pay-at-venue, or players can't book." });
+  const qr = await venueQr(venueId);
+  if (!allow && !v?.paymongo_connected_at && !qrReady(qr)) back(`/venue/${venueId}?tab=payments`, { error: "Connect PayMongo or turn on QR payments before turning off pay-at-venue, or players can't book." });
   await q("UPDATE venue SET allow_pay_at_venue=$2, updated_at=now() WHERE id=$1", [venueId, allow]);
   await audit(user.id, "payments.pay_at_venue", "venue", venueId, { allow });
   revalidatePath(`/venue/${venueId}`);
   back(`/venue/${venueId}?tab=payments`, { ok: allow ? "Players can confirm now and pay at the venue." : "Players must pay online to confirm." });
+}
+
+// ---------------------------------------------------------------- Pay by QR (the venue's own GCash / Maya / bank QR)
+export async function saveQrPay(formData: FormData) {
+  const venueId = str(formData, "venue_id", 60);
+  const { user } = await requireVenueRole(venueId, "manager");
+  const path = `/venue/${venueId}?tab=payments`;
+  const enabled = str(formData, "enabled") === "1";
+  const label = str(formData, "label", 120);
+  const file = formData.get("qr");
+  const hasFile = file && typeof file !== "string" && file.size > 0;
+  let img: { data: Buffer; mime: string } | null = null;
+  if (hasFile) {
+    try {
+      img = await cleanImage(file, "qr");
+    } catch (e) {
+      if (e instanceof ReceiptError) back(path, { error: e.message });
+      throw e;
+    }
+  }
+  const cur = await venueQr(venueId);
+  if (enabled && !img && !cur?.has_qr) back(path, { error: "Upload your QR code image first." });
+  if (enabled && label.length < 3) back(path, { error: "Add the account name shown on the QR (for example: GCash · Juan D. · 0917 ••• 1234), so players can check they're paying you." });
+  await q(
+    "UPDATE venue SET qr_pay_enabled=$2, qr_pay_label=$3, qr_pay_image=coalesce($4, qr_pay_image), qr_pay_mime=coalesce($5, qr_pay_mime), updated_at=now() WHERE id=$1",
+    [venueId, enabled, label || null, img?.data ?? null, img?.mime ?? null],
+  );
+  await audit(user.id, "payments.qr", "venue", venueId, { enabled, newImage: !!img });
+  revalidatePath(`/venue/${venueId}`);
+  back(path, { ok: enabled ? "QR payments are on. Players see your QR and upload their receipt; you approve it under Payments." : "QR payments saved (off)." });
+}
+
+export async function reviewReceipt(formData: FormData) {
+  const venueId = str(formData, "venue_id", 60);
+  const { user } = await requireVenueRole(venueId, "manager");
+  const path = str(formData, "back", 200).startsWith(`/venue/${venueId}`) ? str(formData, "back", 200) : `/venue/${venueId}?tab=payments`;
+  const id = str(formData, "id", 60);
+  const approve = str(formData, "decision") === "approve";
+  const reason = str(formData, "reason", 200);
+  if (!approve && reason.length < 4) back(path, { error: "Say why you're rejecting it (for example: amount doesn't match, no payment received). The player sees this." });
+  try {
+    const r = approve ? await approveReceipt(id, venueId, user.id) : await rejectReceipt(id, venueId, user.id, reason);
+    if (approve && r.booking_id) {
+      const b = await bookingById(r.booking_id);
+      const v = await venueById(venueId);
+      const court = b && (await q1<{ name: string }>("SELECT name FROM resource WHERE id=$1", [b.resource_id]));
+      if (b && v) await emailBookingConfirmed(b, v, court?.name ?? "Court").catch((e) => console.error("confirm email failed", e));
+    }
+  } catch (e) {
+    if (e instanceof ReceiptError) back(path, { error: e.message });
+    throw e;
+  }
+  revalidatePath(`/venue/${venueId}`);
+  back(path, { ok: approve ? "Payment approved." : "Receipt rejected. The player can upload again or pay another way." });
+}
+
+// ---------------------------------------------------------------- Free days
+export async function addFreeDay(formData: FormData) {
+  const venueId = str(formData, "venue_id", 60);
+  const { user } = await requireVenueRole(venueId, "manager");
+  const path = `/venue/${venueId}?tab=courts`;
+  const date = str(formData, "date", 10);
+  const courts = formData.getAll("courts").map(String).slice(0, 50);
+  const note = str(formData, "note", 120);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < manilaToday()) back(path, { error: "Pick today or a later date." });
+  if (courts.length) {
+    const owned = await q1<{ n: number }>("SELECT count(*)::int AS n FROM resource WHERE venue_id=$1 AND id = ANY($2)", [venueId, courts]);
+    if (owned!.n !== courts.length) back(path, { error: "Choose courts from this venue." });
+  }
+  await q(
+    `INSERT INTO venue_free_day (venue_id, date, resource_ids, note, created_by) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (venue_id, date) DO UPDATE SET resource_ids=EXCLUDED.resource_ids, note=EXCLUDED.note`,
+    [venueId, date, courts.length ? courts : null, note || null, user.id],
+  );
+  await audit(user.id, "venue.free_day", "venue", venueId, { date, courts: courts.length || "all" });
+  revalidatePath(`/venue/${venueId}`);
+  back(path, { ok: `Free play on ${date}: new bookings ${courts.length ? "on those courts " : ""}are ₱0 and carry no Playbook cut. Bookings already made keep their price.` });
+}
+
+export async function removeFreeDay(formData: FormData) {
+  const venueId = str(formData, "venue_id", 60);
+  const { user } = await requireVenueRole(venueId, "manager");
+  const id = str(formData, "id", 60);
+  await q("DELETE FROM venue_free_day WHERE id=$1 AND venue_id=$2", [id, venueId]);
+  await audit(user.id, "venue.free_day_remove", "venue", venueId, { id });
+  revalidatePath(`/venue/${venueId}`);
+  back(`/venue/${venueId}?tab=courts`, { ok: "Free day removed." });
 }
 
 // ---------------------------------------------------------------- Phase 3: billing
@@ -389,6 +480,35 @@ export async function payInvoice(formData: FormData) {
   redirect(url!);
 }
 
+/** Owner buys Playbook credit (pay-first): a checkout on Playbook's own PayMongo account. */
+export async function topUpCredit(formData: FormData) {
+  const venueId = str(formData, "venue_id", 60);
+  await requireVenueRole(venueId, "owner");
+  const path = `/venue/${venueId}?tab=billing`;
+  const cents = pesoToCents(formData, "amount");
+  if (!Number.isFinite(cents) || cents < 10000 || cents > 50_000_000) back(path, { error: "Top up at least ₱100." });
+  const pm = await platformPaymongo();
+  if (!pm) back(path, { error: "Online top-up isn't available yet. Use the payment instructions below and Playbook will add the credit." });
+  const v = await q1<{ name: string; email: string }>(
+    `SELECT v.name, u.email FROM venue v JOIN venue_member m ON m.venue_id=v.id AND m.role='owner' JOIN "user" u ON u.id=m.user_id WHERE v.id=$1 LIMIT 1`,
+    [venueId],
+  );
+  const base = process.env.BETTER_AUTH_URL || "https://playbook.databridgesol.space";
+  let url = "";
+  try {
+    const c = await createCheckout(decrypt(pm!.secret_enc), {
+      amountCents: cents, name: "Playbook credit", description: `${v?.name ?? "Venue"} · pay-first credit`, reference: `CR-${venueId.slice(0, 6).toUpperCase()}`,
+      successUrl: `${base}${path}&topup=1`, cancelUrl: `${base}${path}`, customer: { name: v?.name ?? "Venue", email: v?.email ?? "" }, metadata: { credit_topup: venueId },
+    });
+    await q("UPDATE venue SET credit_checkout_id=$2 WHERE id=$1", [venueId, c.id]);
+    url = c.url;
+  } catch (e) {
+    console.error("credit checkout failed", e);
+    back(path, { error: "Couldn't start the payment. Please try again." });
+  }
+  redirect(url);
+}
+
 // ---------------------------------------------------------------- Recurring bookings
 export async function createSeries(formData: FormData) {
   const venueId = str(formData, "venue_id", 60);
@@ -416,7 +536,8 @@ export async function createSeries(formData: FormData) {
   const [ch, cm] = v!.close_time.split(":").map(Number);
   if (start < oh * 60 + om || start + dur > ch * 60 + cm) back(path, { error: "That time is outside opening hours." });
   const priceInput = pesoToCents(formData, "price");
-  const price = Number.isFinite(priceInput) && priceInput > 0 ? priceInput : priceCents(r!.hourly_rate_cents, dur);
+  const price = Number.isFinite(priceInput) && priceInput >= 0 && String(formData.get("price") ?? "").trim() !== "" ? priceInput : priceCents(r!.hourly_rate_cents, dur);
+  const freeDates = new Set((await q<{ d: string }>("SELECT to_char(date,'YYYY-MM-DD') AS d FROM venue_free_day WHERE venue_id=$1 AND (resource_ids IS NULL OR $2 = ANY(resource_ids))", [venueId, r!.id])).map((x) => x.d));
   const weekday = new Date(`${first}T12:00:00Z`).getUTCDay();
   const series = await q1<{ id: string }>(
     `INSERT INTO booking_series (venue_id, resource_id, customer_name, customer_phone, customer_email, weekday, start_min, end_min, first_date, weeks, price_cents, notes, created_by)
@@ -434,12 +555,13 @@ export async function createSeries(formData: FormData) {
       skipped.push(date);
       continue;
     }
+    const dayPrice = freeDates.has(date) ? 0 : price;
     try {
       await q(
         `INSERT INTO booking (ref, venue_id, resource_id, customer_name, customer_phone, customer_email, sport, date, start_min, end_min, status, source,
                               price_cents, deposit_cents, pay_method, confirmed_at, series_id, notes, created_by, platform_fee_cents)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'confirmed','staff',$11,0,'at_venue',now(),$12,$13,$14,$15)`,
-        [makeRef(), venueId, r!.id, name, phone || null, email || null, r!.sports[0], date, start, start + dur, price, series!.id, notes || null, user.id, cut.staff_bookings ? cutCents(price, cut.court) : 0],
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'confirmed','staff',$11,0,$16,now(),$12,$13,$14,$15)`,
+        [makeRef(), venueId, r!.id, name, phone || null, email || null, r!.sports[0], date, start, start + dur, dayPrice, series!.id, notes || null, user.id, cut.staff_bookings ? cutCents(dayPrice, cut.court) : 0, dayPrice > 0 ? "at_venue" : "free"],
       );
       made.push(date);
     } catch (e) {

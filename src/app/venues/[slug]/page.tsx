@@ -6,7 +6,7 @@ import { Flash, PortalHeader, peso } from "@/components/portal/Portal";
 import { SPORTS } from "@/content/sports";
 import { formatDate, formatDuration, formatRange, formatTime } from "@/lib/booking/time";
 import { priceCents } from "@/lib/booking/engine";
-import { bookingDates, durationsFor, expireHolds, startsFor, venueBySlug, venueResources } from "@/lib/server/bookings";
+import { bookingDates, durationsFor, expireHolds, freeDayFor, startsFor, venueBySlug, venueResources } from "@/lib/server/bookings";
 import { getSession } from "@/lib/server/session";
 import { upcomingPublicSessions } from "@/lib/server/openplay";
 import { holdBooking } from "../../bookings/actions";
@@ -48,6 +48,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
     expireHolds().then(() => null),
     session ? q1("SELECT 1 FROM venue_follower WHERE venue_id=$1 AND user_id=$2", [venue.id, session.user.id]).then(Boolean) : Promise.resolve(false),
   ]).then(([s, , f]) => [s, f] as const);
+  const freeDay = court ? await freeDayFor(venue.id, court.id, date) : null;
   const link = (o: Record<string, string | number>) => {
     const p = new URLSearchParams({ sport, court: court?.id ?? "", date, dur: String(dur), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) });
     return `/venues/${slug}?${p}`;
@@ -75,7 +76,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
               )}
               <div className="field">
                 <span className="label">Court</span>
-                <div className="chip-row">{courts.map((r) => <Link key={r.id} href={link({ court: r.id })} className={`btn btn-xs ${r.id === court?.id ? "" : "btn-outline"}`}>{r.name} · {peso(r.hourly_rate_cents)}/hr</Link>)}</div>
+                <div className="chip-row">{courts.map((r) => <Link key={r.id} href={link({ court: r.id })} className={`btn btn-xs ${r.id === court?.id ? "" : "btn-outline"}`}>{r.name} · {r.hourly_rate_cents > 0 ? `${peso(r.hourly_rate_cents)}/hr` : "Free"}</Link>)}</div>
               </div>
               <div className="field">
                 <span className="label">Date</span>
@@ -110,7 +111,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
             <aside className="app-stack">
               <section className="app-card">
                 <h3>Price</h3>
-                {court && <p><strong>{peso(priceCents(court.hourly_rate_cents, dur))}</strong> for {formatDuration(dur)} on {court.name}</p>}
+                {court && <p><strong>{freeDay || court.hourly_rate_cents === 0 ? "Free" : peso(priceCents(court.hourly_rate_cents, dur))}</strong> for {formatDuration(dur)} on {court.name}{freeDay ? ` · free play day${freeDay.note ? `: ${freeDay.note}` : ""}` : ""}</p>}
                 <dl className="kv">
                   <dt>Deposit</dt><dd>{venue.deposit_percent}% to confirm{venue.allow_pay_at_venue ? " (or pay at the venue, if offered)" : ""}</dd>
                   <dt>Cancellation</dt><dd>Free up to {venue.free_cancel_hours} hours before</dd>

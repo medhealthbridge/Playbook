@@ -57,9 +57,19 @@ export interface CutRule {
   min_cents?: number;
 }
 export function cutCents(baseCents: number, rule: CutRule): number {
+  // Free is free: no cut on a ₱0 court, a free day or a free open-play slot.
+  if (!(baseCents > 0)) return 0;
   if (rule.mode === "fixed") return Math.max(0, Math.round(rule.value));
   const pct = Math.round((Math.max(0, baseCents) * rule.value) / 100);
   return Math.max(rule.min_cents ?? 0, pct);
+}
+
+/** The statement period containing `date`: a Monday-Sunday week, or a calendar month. */
+export function periodRange(date: string, period: "weekly" | "monthly"): { start: string; end: string } {
+  if (period === "weekly") return weekRange(date);
+  const [y, m] = date.split("-").map(Number);
+  const iso = (dt: Date) => dt.toISOString().slice(0, 10);
+  return { start: iso(new Date(Date.UTC(y, m - 1, 1))), end: iso(new Date(Date.UTC(y, m, 0))) };
 }
 
 /** Monday-to-Sunday week containing `date` (YYYY-MM-DD). */

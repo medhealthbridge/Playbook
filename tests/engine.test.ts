@@ -84,12 +84,17 @@ import { afterGame, nextGroup, publicName, teams } from "../src/lib/openplay/que
 }
 
 // ---------------------------------------------------------------- cut, weekly statements, levels
-import { cutCents, weekRange } from "../src/lib/booking/engine.ts";
+import { cutCents, periodRange, weekRange } from "../src/lib/booking/engine.ts";
 import { BASE_RATING, levelFor, ratingDelta } from "../src/lib/openplay/rating.ts";
 {
-  test("fixed cut is the same whatever the price (even a free session)", () => {
+  test("fixed cut is the same whatever the price", () => {
     assert.equal(cutCents(15000, { mode: "fixed", value: 3000 }), 3000);
-    assert.equal(cutCents(0, { mode: "fixed", value: 3000 }), 3000);
+    assert.equal(cutCents(100, { mode: "fixed", value: 3000 }), 3000);
+  });
+  test("free carries no cut, whatever the rule", () => {
+    assert.equal(cutCents(0, { mode: "fixed", value: 3000 }), 0);
+    assert.equal(cutCents(0, { mode: "percent", value: 20, min_cents: 2000 }), 0);
+    assert.equal(cutCents(-500, { mode: "fixed", value: 3000 }), 0);
   });
   test("percent cut follows the price, with an optional minimum", () => {
     assert.equal(cutCents(15000, { mode: "percent", value: 20 }), 3000);
@@ -102,6 +107,12 @@ import { BASE_RATING, levelFor, ratingDelta } from "../src/lib/openplay/rating.t
     assert.deepEqual(weekRange("2026-11-16"), { start: "2026-11-16", end: "2026-11-22" }); // Monday
     assert.deepEqual(weekRange("2026-11-22"), { start: "2026-11-16", end: "2026-11-22" }); // Sunday
     assert.deepEqual(weekRange("2027-01-01"), { start: "2026-12-28", end: "2027-01-03" }); // across a year end
+  });
+  test("monthly periods run first to last day of the month", () => {
+    assert.deepEqual(periodRange("2026-12-10", "monthly"), { start: "2026-12-01", end: "2026-12-31" });
+    assert.deepEqual(periodRange("2027-02-14", "monthly"), { start: "2027-02-01", end: "2027-02-28" });
+    assert.deepEqual(periodRange("2028-02-29", "monthly"), { start: "2028-02-01", end: "2028-02-29" });
+    assert.deepEqual(periodRange("2026-11-18", "weekly"), { start: "2026-11-16", end: "2026-11-22" });
   });
   test("levels follow the rating", () => {
     assert.equal(levelFor(BASE_RATING.beginner), "beginner");

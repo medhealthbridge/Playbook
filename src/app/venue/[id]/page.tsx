@@ -8,14 +8,20 @@ import { q, q1 } from "@/lib/server/db";
 import { requireVenueRole } from "@/lib/server/session";
 import { addRental, blockPlayer, cancelSeries, createSeries, setPlayerLevel, updateRental, addBlock, addCourt, addMember, checkIn, connectPaymongo, disconnectPaymongo, markNoShow, removeBlock, removeMember, setPayAtVenue, updateCourt, updateVenue, walkIn } from "../actions";
 import { addDays, formatDate, formatRange, formatTime, manilaToday } from "@/lib/booking/time";
-import { hmToMin, weekRange, type CutRule } from "@/lib/booking/engine";
+import { hmToMin, periodRange, weekRange, type CutRule } from "@/lib/booking/engine";
 import { blocksOn, expireHolds, venueBookingsOn, venueById as getVenue } from "@/lib/server/bookings";
-import { billingSettings, cutSettings, usageFor, venuePaused } from "@/lib/server/billing";
+import { addCredit, billingSettings, creditLedger, cutSettings, pauseState, platformPaymongo, unbilledUsage, usageFor, venueBilling, venuePaused } from "@/lib/server/billing";
+import { decrypt } from "@/lib/server/crypto";
+import { checkoutPayments } from "@/lib/server/paymongo";
 import { venueRentals } from "@/lib/server/rentals";
 import { LEVEL_LABEL } from "@/lib/openplay/rating";
 import { PaymentBell } from "@/components/portal/PaymentBell";
 import { venueSessions } from "@/lib/server/openplay";
 import { createOpenPlay } from "../../openplay/actions";
+import { addFreeDay, removeFreeDay, reviewReceipt, saveQrPay, topUpCredit } from "../actions";
+import { pendingReceipts, venueQr } from "@/lib/server/receipts";
+import { ImageInput } from "@/components/portal/ImageInput";
+import { creditBalance } from "@/lib/server/billing";
 import { deleteAnnouncement, postAnnouncement } from "../../messages/actions";
 
 export const metadata: Metadata = { title: "Venue dashboard — Playbook", robots: { index: false } };
@@ -41,6 +47,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
   if (!venue) notFound();
   const tab = ["overview", "calendar", "recurring", "openplay", "players", "announcements", "courts", "staff", "payments", "billing", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const canManage = role === "owner" || role === "manager";
+  const pendingCount = canManage ? (await q1<{ n: number }>("SELECT count(*)::int AS n FROM payment_receipt WHERE venue_id=$1 AND status='pending'", [id]))!.n : 0;
   const tabs = [
     { key: "overview", label: "Overview", href: `/venue/${id}` },
     { key: "calendar", label: "Calendar", href: `/venue/${id}?tab=calendar` },
@@ -50,7 +57,8 @@ export default async function VenueDashboard({ params, searchParams }: { params:
     ...(canManage ? [{ key: "announcements", label: "News", href: `/venue/${id}?tab=announcements` }] : []),
     { key: "courts", label: "Courts", href: `/venue/${id}?tab=courts` },
     ...(canManage ? [{ key: "staff", label: "Staff", href: `/venue/${id}?tab=staff` }] : []),
-    ...(role === "owner" ? [{ key: "payments", label: "Payments", href: `/venue/${id}?tab=payments` }, { key: "billing", label: "Statements", href: `/venue/${id}?tab=billing` }] : []),
+    ...(canManage ? [{ key: "payments", label: pendingCount ? `Payments (${pendingCount})` : "Payments", href: `/venue/${id}?tab=payments` }] : []),
+    ...(role === "owner" ? [{ key: "billing", label: "Statements", href: `/venue/${id}?tab=billing` }] : []),
     ...(canManage ? [{ key: "settings", label: "Settings", href: `/venue/${id}?tab=settings` }] : []),
   ];
 
@@ -73,9 +81,9 @@ export default async function VenueDashboard({ params, searchParams }: { params:
           {tab === "openplay" && <OpenPlayTab venueId={id} canManage={canManage} />}
           {tab === "players" && <PlayersTab venueId={id} isOwner={role === "owner"} />}
           {tab === "announcements" && canManage && <Announcements venueId={id} />}
-          {tab === "courts" && <><Courts venueId={id} canManage={canManage} /><Rentals venueId={id} canManage={canManage} /></>}
-          {tab === "payments" && role === "owner" && <Payments venueId={id} />}
-          {tab === "billing" && role === "owner" && <BillingTab venue={venue} />}
+          {tab === "courts" && <><Courts venueId={id} canManage={canManage} /><FreeDays venueId={id} canManage={canManage} /><Rentals venueId={id} canManage={canManage} /></>}
+          {tab === "payments" && canManage && <Payments venueId={id} isOwner={role === "owner"} />}
+          {tab === "billing" && role === "owner" && <BillingTab venue={venue} topup={sp.topup === "1"} />}
           {tab === "staff" && canManage && <Staff venueId={id} isOwner={role === "owner"} />}
           {tab === "settings" && canManage && <Settings venue={venue} />}
         </div>
@@ -142,7 +150,7 @@ async function Courts({ venueId, canManage }: { venueId: string; canManage: bool
                 <td><strong>{c.name}</strong>{!c.active && <> <span className="badge badge-muted">Inactive</span></>}</td>
                 <td>{c.sports.map(sportName).join(", ")}</td>
                 <td>{c.kind} · {c.indoor ? "indoor" : "outdoor"}</td>
-                <td>{peso(c.hourly_rate_cents)}</td>
+                <td>{c.hourly_rate_cents > 0 ? peso(c.hourly_rate_cents) : <span className="badge badge-lime">Free</span>}</td>
                 {canManage && (
                   <td>
                     <form action={updateCourt} className="inline-form">
@@ -168,6 +176,51 @@ async function Courts({ venueId, canManage }: { venueId: string; canManage: bool
           <input type="hidden" name="venue_id" value={venueId} />
           <CourtFields i={0} required />
           <button className="btn btn-sm" type="submit">Add</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+async function FreeDays({ venueId, canManage }: { venueId: string; canManage: boolean }) {
+  const [days, courts] = await Promise.all([
+    q<{ id: string; date: string; resource_ids: string[] | null; note: string | null }>(
+      "SELECT id, to_char(date,'YYYY-MM-DD') AS date, resource_ids, note FROM venue_free_day WHERE venue_id=$1 AND date >= (now() AT TIME ZONE 'Asia/Manila')::date ORDER BY date LIMIT 60",
+      [venueId],
+    ),
+    q<{ id: string; name: string }>("SELECT id, name FROM resource WHERE venue_id=$1 AND active ORDER BY sort, created_at", [venueId]),
+  ]);
+  const courtName = (id: string) => courts.find((c) => c.id === id)?.name ?? "court";
+  return (
+    <section className="app-card">
+      <h2>Free play days</h2>
+      <p className="hint">Make a day free, for a promo or a community day. New bookings on that day are ₱0 and Playbook takes no cut. A court with a ₱0 rate is always free. For free open play, set the fee to 0 or make the first players free when you create the session.</p>
+      {days.length === 0 ? <p className="hint">No free days coming up.</p> : (
+        <ul className="plain-list">
+          {days.map((d) => (
+            <li key={d.id} className="inline-form">
+              <strong>{formatDate(d.date)}</strong>
+              <span>{d.resource_ids ? d.resource_ids.map(courtName).join(", ") : "All courts"}{d.note ? ` · ${d.note}` : ""}</span>
+              {canManage && (
+                <form action={removeFreeDay}><input type="hidden" name="venue_id" value={venueId} /><input type="hidden" name="id" value={d.id} /><button className="btn btn-xs btn-outline" type="submit">Remove</button></form>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <form action={addFreeDay} className="form-section form-grid">
+          <h3>Make a day free</h3>
+          <input type="hidden" name="venue_id" value={venueId} />
+          <div className="field-row">
+            <div className="field"><label htmlFor="fd-date">Date</label><input id="fd-date" name="date" type="date" className="input" min={manilaToday()} defaultValue={manilaToday()} required /></div>
+            <div className="field"><label htmlFor="fd-note">Note (optional)</label><input id="fd-note" name="note" className="input" maxLength={120} placeholder="e.g. Free for today, community day" /></div>
+          </div>
+          <fieldset className="field">
+            <legend className="label">Courts (leave all unticked for every court)</legend>
+            <div className="chip-row">{courts.map((c) => <label key={c.id} className="check"><input type="checkbox" name="courts" value={c.id} /> {c.name}</label>)}</div>
+          </fieldset>
+          <button className="btn btn-sm" type="submit">Make it free</button>
         </form>
       )}
     </section>
@@ -391,7 +444,64 @@ async function Calendar({ venueId, date, canManage }: { venueId: string; date: s
   );
 }
 
-async function Payments({ venueId }: { venueId: string }) {
+async function Receipts({ venueId }: { venueId: string }) {
+  const list = await pendingReceipts(venueId);
+  return (
+    <section className="app-card" id="receipts">
+      <h2>QR receipts to check {list.length > 0 && <span className="badge badge-warn">{list.length}</span>}</h2>
+      {list.length === 0 ? <p className="hint">Nothing waiting. When a player pays your QR and uploads a receipt, it shows here.</p> : (
+        <>
+          <p className="hint">Open the screenshot and check the money arrived in your GCash, Maya or bank app before approving. Approving confirms the booking or marks the open-play group paid.</p>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th scope="col">Player</th><th scope="col">For</th><th scope="col">Amount</th><th scope="col">Decision</th></tr></thead>
+              <tbody>
+                {list.map((r) => (
+                  <tr key={r.id}>
+                    <td><strong>{r.who}</strong><br /><span className="hint">sent {when(r.created_at)}</span></td>
+                    <td>{r.booking_id ? <Link href={`/bookings/${r.booking_id}`}>{r.what}</Link> : r.what}<br /><span className="hint">{r.when_label}</span></td>
+                    <td><strong>{peso(r.amount_cents)}</strong>{r.reference && <><br /><span className="hint">ref {r.reference}</span></>}{r.has_image && <><br /><a href={`/api/receipt/${r.id}`} target="_blank" rel="noopener">View screenshot</a></>}</td>
+                    <td>
+                      <div className="chip-row">
+                        <form action={reviewReceipt}><input type="hidden" name="venue_id" value={venueId} /><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="approve" /><button className="btn btn-xs" type="submit">Approve</button></form>
+                        <form action={reviewReceipt} className="inline-form"><input type="hidden" name="venue_id" value={venueId} /><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="reject" /><input className="input" name="reason" placeholder="Reason" aria-label={`Reason for rejecting ${r.who}'s receipt`} style={{ maxWidth: 140 }} /><button className="btn btn-xs btn-outline" type="submit">Reject</button></form>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+async function QrPaySettings({ venueId }: { venueId: string }) {
+  const qr = await venueQr(venueId);
+  return (
+    <form action={saveQrPay} className="app-card form-grid">
+      <h2>Pay with your own QR (no PayMongo needed)</h2>
+      <p>Upload the QR from your GCash, Maya or bank app. Players scan it, pay you directly, and upload a screenshot of the payment. You check it and approve. Good if you are not BIR-registered yet or don&apos;t want a payment gateway.</p>
+      <input type="hidden" name="venue_id" value={venueId} />
+      {qr?.has_qr && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/api/venue/${venueId}/qr`} alt="Your payment QR" className="qr-pay-img" width={200} height={200} />
+      )}
+      <ImageInput id="qr" name="qr" label={qr?.has_qr ? "Replace QR image" : "QR code image"} keepSharp hint="A screenshot of the QR from your app. We remove hidden photo data and keep only the image." />
+      <div className="field"><label htmlFor="qr-label">Account name shown to players</label><input id="qr-label" name="label" className="input" maxLength={120} defaultValue={qr?.qr_pay_label ?? ""} placeholder="GCash · Juan D. · 0917 ••• 1234" /></div>
+      <label className="check"><input type="checkbox" name="enabled" value="1" defaultChecked={qr?.qr_pay_enabled} /> Let players pay with this QR</label>
+      <p className="hint">Receipts are proof of payment between you and the player, not official receipts. Approved QR payments count like any other payment for Playbook&apos;s cut.</p>
+      <button className="btn btn-sm" type="submit">Save QR payments</button>
+    </form>
+  );
+}
+
+async function Payments({ venueId, isOwner }: { venueId: string; isOwner: boolean }) {
+  if (!isOwner) {
+    return (<><Receipts venueId={venueId} /><QrPaySettings venueId={venueId} /></>);
+  }
   const v = await q1<{ allow_pay_at_venue: boolean; paymongo_public_key: string | null; paymongo_livemode: boolean | null; paymongo_connected_at: string | null }>(
     "SELECT allow_pay_at_venue, paymongo_public_key, paymongo_livemode, paymongo_connected_at FROM venue WHERE id=$1",
     [venueId],
@@ -403,10 +513,11 @@ async function Payments({ venueId }: { venueId: string }) {
   );
   return (
     <>
+      <Receipts venueId={venueId} />
       <div className="stat-row">
         <div className="stat"><b>{m.bookings}</b><span>Confirmed bookings this month</span></div>
         <div className="stat"><b>{peso(m.collected)}</b><span>Recorded as paid this month</span></div>
-        <div className="stat"><b>{peso(m.fees)}</b><span>Playbook booking fees this month (billed monthly)</span></div>
+        <div className="stat"><b>{peso(m.fees)}</b><span>Playbook cut on court bookings this month</span></div>
       </div>
       <section className="app-card">
         <h2>Online payments with PayMongo</h2>
@@ -437,51 +548,103 @@ async function Payments({ venueId }: { venueId: string }) {
         <input type="hidden" name="allow" value={v?.allow_pay_at_venue ? "0" : "1"} />
         <button className="btn btn-sm btn-outline" type="submit">{v?.allow_pay_at_venue ? "Require online payment" : "Allow pay at the venue"}</button>
       </form>
+      <QrPaySettings venueId={venueId} />
     </>
   );
 }
 
-async function BillingTab({ venue }: { venue: Venue }) {
-  const wk = weekRange(manilaToday());
-  const [cut, billing, usage, paused, invoices] = await Promise.all([
-    cutSettings(), billingSettings(), usageFor(venue.id, wk.start, wk.end), venuePaused(venue.id),
-    q<{ id: string; number: string; period: string; total_cents: number; status: string; due_date: string; overdue: boolean }>(
-      `SELECT id, number, to_char(period_start,'Mon DD') || ' – ' || to_char(period_end,'Mon DD, YYYY') AS period, total_cents, status, to_char(due_date,'Mon DD, YYYY') AS due_date,
+async function BillingTab({ venue, topup }: { venue: Venue; topup: boolean }) {
+  // Back from a credit top-up: record it now if PayMongo says it's paid (the webhook does the same; whichever comes first counts once).
+  let topupNote: string | null = null;
+  if (topup) {
+    const [pm, row] = await Promise.all([platformPaymongo(), q1<{ cs: string | null }>("SELECT credit_checkout_id AS cs FROM venue WHERE id=$1", [venue.id])]);
+    if (pm && row?.cs) {
+      try {
+        const p = await checkoutPayments(decrypt(pm.secret_enc), row.cs);
+        if (p.paidCents > 0 && p.paymentId) {
+          await addCredit(venue.id, p.paidCents, { kind: "topup", paymentRef: `pm:${p.paymentId}`, note: "Online top-up" });
+          topupNote = `Thanks, ${peso(p.paidCents)} credit added.`;
+        }
+      } catch (e) {
+        console.error("top-up check failed", e);
+      }
+    }
+  }
+  const billing = await billingSettings();
+  const per = periodRange(manilaToday(), billing.period);
+  const [cut, usage, paused, invoices, vb, balance, unbilled, ledger, pm] = await Promise.all([
+    cutSettings(), usageFor(venue.id, per.start, per.end), pauseState(venue.id),
+    q<{ id: string; number: string; period: string; total_cents: number; status: string; due_date: string; overdue: boolean; paid_via: string | null }>(
+      `SELECT id, number, to_char(period_start,'Mon DD') || ' – ' || to_char(period_end,'Mon DD, YYYY') AS period, total_cents, status, to_char(due_date,'Mon DD, YYYY') AS due_date, paid_via,
               (status='open' AND due_date < (now() AT TIME ZONE 'Asia/Manila')::date) AS overdue
-         FROM invoice WHERE venue_id=$1 ORDER BY period_start DESC LIMIT 60`,
+         FROM invoice WHERE venue_id=$1 ORDER BY period_start DESC, created_at DESC LIMIT 60`,
       [venue.id],
     ),
+    venueBilling(venue.id), creditBalance(venue.id), unbilledUsage(venue.id), creditLedger(venue.id), platformPaymongo(),
   ]);
+  const prepaid = vb?.billing_mode === "prepaid";
+  const openTotal = invoices.filter((i) => i.status === "open").reduce((n, i) => n + i.total_cents, 0);
+  const available = balance - unbilled - openTotal;
+  const periodWord = billing.period === "monthly" ? "month" : "week";
   return (
     <>
-      {paused && <div className="alert alert-error">A statement is past due, so new bookings and check-ins are paused. Pay it below and they resume as soon as it is marked paid.</div>}
+      {topupNote && <div className="alert alert-ok">{topupNote}</div>}
+      {paused === "overdue" && <div className="alert alert-error">A statement is past due, so new bookings and check-ins are paused. Pay it below and they resume as soon as it is marked paid.</div>}
+      {paused === "credit" && <div className="alert alert-error">Your Playbook credit is used up, so new bookings and check-ins are paused. Top up below and they resume right away.</div>}
       <div className="stat-row">
-        <div className="stat"><b>{usage.playCount}</b><span>Open-play players this week ({peso(usage.playFees)} cut)</span></div>
-        <div className="stat"><b>{usage.courtCount}</b><span>Court bookings this week ({peso(usage.courtFees)} cut)</span></div>
-        <div className="stat"><b>{peso(usage.total)}</b><span>Owed to Playbook this week so far</span></div>
+        <div className="stat"><b>{usage.playCount}</b><span>Open-play players this {periodWord} ({peso(usage.playFees)} cut)</span></div>
+        <div className="stat"><b>{usage.courtCount}</b><span>Court bookings this {periodWord} ({peso(usage.courtFees)} cut)</span></div>
+        <div className="stat"><b>{peso(usage.total)}</b><span>Owed to Playbook this {periodWord} so far</span></div>
+        <div className="stat"><b>{usage.freeCourts + usage.freePlayers}</b><span>Free bookings and players this {periodWord} (no cut)</span></div>
       </div>
+      {(prepaid || balance !== 0) && (
+        <section className="app-card">
+          <h2>Pay-first credit</h2>
+          {prepaid && <p>Your venue pays first: top up your Playbook balance and each statement is paid from it automatically.{vb?.billing_mode_reason ? <span className="hint"> ({vb.billing_mode_reason})</span> : null}</p>}
+          <div className="stat-row">
+            <div className="stat"><b>{peso(balance)}</b><span>Credit balance</span></div>
+            <div className="stat"><b>{peso(unbilled)}</b><span>Used since your last statement</span></div>
+            <div className="stat"><b className={available <= 0 ? "text-bad" : ""}>{peso(available)}</b><span>Available{prepaid ? " (bookings pause at ₱0)" : ""}</span></div>
+          </div>
+          {pm ? (
+            <form action={topUpCredit} className="inline-form">
+              <input type="hidden" name="venue_id" value={venue.id} />
+              <label htmlFor="topup">Top up (₱)</label>
+              <input id="topup" name="amount" inputMode="decimal" className="input" defaultValue={Math.max(500, Math.ceil(Math.max(0, unbilled + openTotal - balance) / 10000) * 100)} style={{ maxWidth: 140 }} />
+              <button className="btn btn-sm" type="submit">Top up · GCash, Maya, card</button>
+            </form>
+          ) : <p className="hint">{billing.manual_instructions || "Send your top-up to Playbook and we add the credit."}</p>}
+          {ledger.length > 0 && (
+            <details>
+              <summary>Credit history</summary>
+              <ul className="plain-list">{ledger.map((l) => <li key={l.id}>{when(l.created_at)} · {l.cents > 0 ? "+" : ""}{peso(l.cents)} · {l.kind === "statement" ? `paid ${l.number ?? "statement"}` : l.note ?? l.kind}</li>)}</ul>
+            </details>
+          )}
+        </section>
+      )}
       <section className="app-card">
         <h2>How it works</h2>
         <ul className="plain-list">
           <li>• Listing on Playbook is free. There is no subscription.</li>
-          <li>• Players pay you directly, by cash or online.</li>
-          <li>• Playbook&apos;s cut: <strong>{cutText(cut.open_play)}</strong> per open-play player checked in, and <strong>{cutText(cut.court)}</strong> per court booking{cut.staff_bookings ? ", including walk-ins and recurring bookings you add" : " made online"}. No cut on rentals.</li>
-          <li>• Every Monday you get a statement for the week before. You have <strong>{billing.due_days} days</strong> to pay it.{billing.auto_pause ? " After that, new bookings and check-ins pause until it is paid." : ""}</li>
+          <li>• Players pay you directly: cash, online, or your own QR.</li>
+          <li>• Playbook&apos;s cut: <strong>{cutText(cut.open_play)}</strong> per open-play player checked in, and <strong>{cutText(cut.court)}</strong> per court booking{cut.staff_bookings ? ", including walk-ins and recurring bookings you add" : " made online"}. No cut on rentals, and none on anything free.</li>
+          <li>• {billing.period === "monthly" ? "On the 1st of each month you get a statement for the month before." : "Every Monday you get a statement for the week before."} You have <strong>{billing.due_days} days</strong> to pay it.{billing.auto_pause ? " After that, new bookings and check-ins pause until it is paid." : ""}</li>
+          {billing.prepaid_after_late > 0 && !prepaid && <li>• Paying {billing.prepaid_after_late === 1 ? "a statement" : `${billing.prepaid_after_late} statements`} late moves your venue to pay-first credit.</li>}
         </ul>
       </section>
       <section className="app-card">
         <h2>Statements</h2>
-        {invoices.length === 0 ? <p className="hint">No statements yet. The first one arrives the Monday after your first paid week.</p> : (
+        {invoices.length === 0 ? <p className="hint">No statements yet. The first one arrives after your first {periodWord} with paid bookings or check-ins.</p> : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th scope="col">Statement</th><th scope="col">Week</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
+              <thead><tr><th scope="col">Statement</th><th scope="col">Period</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
               <tbody>
                 {invoices.map((i) => (
                   <tr key={i.id}>
                     <td><Link href={`/venue/${venue.id}/invoice/${i.id}`}>{i.number}</Link></td>
                     <td>{i.period}</td>
                     <td>{peso(i.total_cents)}</td>
-                    <td><span className={`badge ${i.status === "paid" ? "badge-ok" : i.overdue ? "badge-bad" : i.status === "open" ? "badge-warn" : "badge-muted"}`}>{i.overdue ? "overdue" : i.status}</span>{i.status === "open" && <span className="hint"> · due {i.due_date}</span>}</td>
+                    <td><span className={`badge ${i.status === "paid" ? "badge-ok" : i.overdue ? "badge-bad" : i.status === "open" ? "badge-warn" : "badge-muted"}`}>{i.overdue ? "overdue" : i.status}</span>{i.status === "open" && <span className="hint"> · due {i.due_date}</span>}{i.paid_via === "credit" && <span className="hint"> · from credit</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -615,7 +778,7 @@ async function OpenPlayTab({ venueId, canManage }: { venueId: string; canManage:
                     <td><Link href={`/venue/${venueId}/openplay/${s.id}`}><strong>{s.title}</strong></Link><br /><span className="hint">Code {s.code}</span></td>
                     <td>{formatDate(s.date)}<br /><span className="hint">{formatRange(s.start_min, s.end_min)}</span></td>
                     <td>{s.court_ids.length}</td>
-                    <td>{s.players} / {s.max_players}</td>
+                    <td>{s.players} / {s.max_players}{s.fee_cents === 0 ? <><br /><span className="hint">free</span></> : s.free_slots > 0 ? <><br /><span className="hint">first {s.free_slots} free</span></> : null}</td>
                     <td><span className={`badge ${s.status === "live" ? "badge-ok" : s.status === "scheduled" ? "badge-warn" : "badge-muted"}`}>{s.status}</span></td>
                   </tr>
                 ))}
@@ -631,8 +794,13 @@ async function OpenPlayTab({ venueId, canManage }: { venueId: string; canManage:
           <div className="field"><label htmlFor="op-title">Title</label><input id="op-title" name="title" className="input" defaultValue="Open play doubles" /></div>
           <div className="field-row">
             <div className="field"><label htmlFor="op-date">Date</label><input id="op-date" name="date" type="date" className="input" min={today} defaultValue={today} required /></div>
-            <div className="field"><label htmlFor="op-fee">Fee per player (₱)</label><input id="op-fee" name="fee" inputMode="decimal" className="input" defaultValue="250" /></div>
+            <div className="field"><label htmlFor="op-fee">Fee per player (₱, 0 = free)</label><input id="op-fee" name="fee" inputMode="decimal" className="input" defaultValue="250" /></div>
           </div>
+          <div className="field-row">
+            <label className="check"><input type="checkbox" name="free_first" value="1" /> Make the first players free</label>
+            <div className="field"><label htmlFor="op-free">How many free spots</label><input id="op-free" name="free_slots" type="number" min={0} max={200} className="input" defaultValue={10} /></div>
+          </div>
+          <p className="hint">Free spots go to whoever joins first (online or walk-in). Playbook takes no cut on free players.</p>
           <div className="field-row">
             <div className="field"><label htmlFor="op-s">Starts</label><input id="op-s" name="start" type="time" step={900} className="input" defaultValue="18:00" required /></div>
             <div className="field"><label htmlFor="op-e">Ends</label><input id="op-e" name="end" type="time" step={900} className="input" defaultValue="21:00" required /></div>

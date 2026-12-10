@@ -89,7 +89,19 @@ export async function startsFor(venue: VenueRow, r: ResourceRow, date: string, d
 export const bookingDates = (days = 14, now = Date.now()) => Array.from({ length: days }, (_, i) => addDays(manilaToday(now), i));
 export const durationsFor = (r: ResourceRow) => durationChoices(r.min_duration_min, r.max_duration_min, r.increment_min);
 
-/** Create a held booking (10 minutes) after re-checking everything server-side. */
+/** The owner's free day covering this court and date, if any. */
+export const freeDayFor = (venueId: string, resourceId: string, date: string) =>
+  q1<{ note: string | null }>("SELECT note FROM venue_free_day WHERE venue_id=$1 AND date=$2 AND (resource_ids IS NULL OR $3 = ANY(resource_ids))", [venueId, date, resourceId]);
+
+/** Court price for a booking: ₱0 on a free day or a free court. */
+export async function courtPrice(venueId: string, r: Pick<ResourceRow, "id" | "hourly_rate_cents">, date: string, durationMin: number) {
+  if (await freeDayFor(venueId, r.id, date)) return 0;
+  return priceCents(r.hourly_rate_cents, durationMin);
+}
+
+export const PAY_METHODS = ["at_venue", "online", "cash", "qr", "free"] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
 /** Per-account limits on bookings not yet paid for. */
 export const MAX_ACTIVE_HOLDS = 3;
 export const MAX_UNPAID_PER_VENUE = 4;
@@ -118,7 +130,7 @@ export async function createHold(input: {
   if ((load?.unpaid ?? 0) >= MAX_UNPAID_PER_VENUE) throw new BookingError(`You have ${MAX_UNPAID_PER_VENUE} upcoming unpaid bookings here. Pay for or cancel one first.`);
   const starts = await startsFor(venue, r, date, durationMin);
   if (!starts.includes(startMin)) throw new BookingError("That time was just taken. Please pick another.");
-  const price = priceCents(r.hourly_rate_cents, durationMin);
+  const price = await courtPrice(venue.id, r, date, durationMin);
   const deposit = depositCents(price, venue.deposit_percent);
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -141,20 +153,23 @@ export async function createHold(input: {
 }
 
 /** Confirm a booking (pay at venue, or after an online payment). Idempotent. */
-export async function confirmBooking(bookingId: string, payment: { method: "at_venue" | "online" | "cash"; paidCents?: number; paymentId?: string; actorId?: string | null }) {
+export async function confirmBooking(bookingId: string, payment: { method: PayMethod; paidCents?: number; paymentId?: string; actorId?: string | null }) {
   const cut = await cutSettings();
   return tx(async (run) => {
     const [b] = await run<BookingRow>(`SELECT ${BOOKING_COLS} FROM booking WHERE id=$1 FOR UPDATE`, [bookingId]);
     if (!b) throw new BookingError("Booking not found.");
     if (b.status === "confirmed" || b.status === "completed") return b;
-    if (b.status !== "held" && !(payment.method === "online" && b.status === "cancelled" && b.cancel_reason === "Hold expired")) {
+    // Money already sent (online, or a QR receipt the venue approved) may revive an expired hold if the slot is still free.
+    const late = payment.method === "online" || payment.method === "qr";
+    if (b.status !== "held" && !(late && b.status === "cancelled" && b.cancel_reason === "Hold expired")) {
       throw new BookingError("This booking can no longer be confirmed.");
     }
-    if (b.status === "held" && b.hold_expires_at && new Date(b.hold_expires_at) < new Date() && payment.method !== "online") {
+    if (payment.method === "free" && b.price_cents > 0) throw new BookingError("This booking isn't free.");
+    if (b.status === "held" && b.hold_expires_at && new Date(b.hold_expires_at) < new Date() && !late) {
       throw new BookingError("Your 10-minute hold ran out. Please pick the time again.");
     }
     const paid = payment.paidCents ?? 0;
-    const paymentStatus = paid <= 0 ? "unpaid" : paid >= b.price_cents ? "paid" : "deposit_paid";
+    const paymentStatus = b.price_cents <= 0 || paid >= b.price_cents ? "paid" : paid <= 0 ? "unpaid" : "deposit_paid";
     // An online payment that lands after the hold expired: reinstate only if the slot is still free (the exclusion constraint checks this).
     const [u] = await run<BookingRow>(
       `UPDATE booking SET status='confirmed', confirmed_at=now(), hold_expires_at=NULL, cancelled_at=NULL, cancel_reason=NULL,

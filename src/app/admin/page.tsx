@@ -5,10 +5,10 @@ import { SignOutButton } from "@/components/auth/SignOutButton";
 import { q, q1 } from "@/lib/server/db";
 import { emailConfigured } from "@/lib/server/email";
 import { requireAdmin } from "@/lib/server/session";
-import { connectPlatformPaymongo, runInvoices, saveBilling, saveSettings, setInvoiceStatus, setUserBan, setUserRole, setVenueStatus } from "./actions";
+import { connectPlatformPaymongo, recordCredit, runInvoices, saveBilling, saveSettings, setInvoiceStatus, setUserBan, setUserRole, setVenueBillingMode, setVenueStatus } from "./actions";
 import { billingSettings, cutSettings, platformPaymongo } from "@/lib/server/billing";
 import { addDays, manilaToday } from "@/lib/booking/time";
-import { weekRange, type CutRule } from "@/lib/booking/engine";
+import { periodRange, weekRange, type CutRule } from "@/lib/booking/engine";
 
 export const metadata: Metadata = { title: "Platform admin — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -343,9 +343,64 @@ async function Settings() {
   );
 }
 
+async function VenueBilling() {
+  const month = periodRange(manilaToday(), "monthly");
+  const rows = await q<{ id: string; name: string; billing_mode: string; billing_mode_reason: string | null; balance: number; billed_through: string | null; late: number; free_courts: number; free_players: number; paid_courts: number; paid_players: number }>(
+    `SELECT v.id, v.name, v.billing_mode, v.billing_mode_reason, to_char(v.billed_through,'Mon DD') AS billed_through,
+            (SELECT coalesce(sum(cents),0)::int FROM venue_credit c WHERE c.venue_id=v.id) AS balance,
+            (SELECT count(*)::int FROM invoice i WHERE i.venue_id=v.id AND ((i.status='paid' AND (i.paid_at AT TIME ZONE 'Asia/Manila')::date > i.due_date) OR (i.status='open' AND i.due_date < (now() AT TIME ZONE 'Asia/Manila')::date))) AS late,
+            (SELECT count(*)::int FROM booking b WHERE b.venue_id=v.id AND b.status IN ('confirmed','completed','no_show') AND b.date BETWEEN $1 AND $2 AND b.price_cents = 0) AS free_courts,
+            (SELECT count(*)::int FROM booking b WHERE b.venue_id=v.id AND b.status IN ('confirmed','completed','no_show') AND b.date BETWEEN $1 AND $2 AND b.price_cents > 0) AS paid_courts,
+            (SELECT count(*)::int FROM open_play_player p JOIN open_play_session s ON s.id=p.session_id WHERE s.venue_id=v.id AND p.checked_in_at IS NOT NULL AND p.voided_at IS NULL
+                AND (p.checked_in_at AT TIME ZONE 'Asia/Manila')::date BETWEEN $1 AND $2 AND coalesce(p.fee_cents, s.fee_cents) = 0) AS free_players,
+            (SELECT count(*)::int FROM open_play_player p JOIN open_play_session s ON s.id=p.session_id WHERE s.venue_id=v.id AND p.checked_in_at IS NOT NULL AND p.voided_at IS NULL
+                AND (p.checked_in_at AT TIME ZONE 'Asia/Manila')::date BETWEEN $1 AND $2 AND coalesce(p.fee_cents, s.fee_cents) > 0) AS paid_players
+       FROM venue v WHERE v.status IN ('active','suspended') ORDER BY v.name LIMIT 300`,
+    [month.start, month.end],
+  );
+  const share = (free: number, paid: number) => (free + paid ? `${Math.round((free * 100) / (free + paid))}%` : "—");
+  return (
+    <section className="app-card">
+      <h2>Venue billing</h2>
+      <p className="hint">Free bookings and free open-play players carry no cut, so watch the free share. Pay-first venues top up credit and statements are paid from it; they pause when credit runs out.</p>
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr><th scope="col">Venue</th><th scope="col">Free this month</th><th scope="col">Billing</th><th scope="col">Credit</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            {rows.map((v) => (
+              <tr key={v.id}>
+                <td><strong>{v.name}</strong><br /><span className="hint">billed through {v.billed_through ?? "—"} · {v.late} late</span></td>
+                <td>{share(v.free_courts + v.free_players, v.paid_courts + v.paid_players)}<br /><span className="hint">{v.free_courts} free bookings · {v.free_players} free players</span></td>
+                <td><span className={`badge ${v.billing_mode === "prepaid" ? "badge-warn" : "badge-muted"}`}>{v.billing_mode === "prepaid" ? "pay-first" : "standard"}</span>{v.billing_mode_reason && <><br /><span className="hint">{v.billing_mode_reason}</span></>}</td>
+                <td>{peso(v.balance)}
+                  <form action={recordCredit} className="inline-form">
+                    <input type="hidden" name="venue_id" value={v.id} />
+                    <input className="input" name="amount" inputMode="decimal" placeholder="₱" aria-label={`Credit amount for ${v.name}`} style={{ maxWidth: 80 }} required />
+                    <input className="input" name="ref" placeholder="Ref (GCash/bank)" aria-label={`Payment reference for ${v.name}`} style={{ maxWidth: 120 }} required />
+                    <button className="btn btn-xs btn-outline" type="submit">Add credit</button>
+                  </form>
+                </td>
+                <td>
+                  <form action={setVenueBillingMode} className="inline-form">
+                    <input type="hidden" name="venue_id" value={v.id} />
+                    <input type="hidden" name="mode" value={v.billing_mode === "prepaid" ? "standard" : "prepaid"} />
+                    <input className="input" name="reason" placeholder="Reason" aria-label={`Reason for ${v.name}`} required minLength={4} style={{ maxWidth: 120 }} />
+                    <button className="btn btn-xs" type="submit">{v.billing_mode === "prepaid" ? "Back to standard" : "Make pay-first"}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 async function Billing({ status }: { status?: string }) {
   const today = manilaToday();
-  const lastWeek = addDays(weekRange(today).start, -1);
+  const settings = await billingSettings();
+  const lastWeek = addDays(periodRange(today, settings.period).start, -1);
   const st = ["open", "paid", "void"].includes(status ?? "") ? status! : null;
   const invoices = await q<{ id: string; number: string; venue: string; venue_id: string; period: string; booking_count: number; booking_fee_cents: number; open_play_count: number; open_play_fee_cents: number; total_cents: number; status: string; due_date: string; overdue: boolean; paid_via: string | null; note: string | null }>(
     `SELECT i.id, i.number, v.name AS venue, v.id AS venue_id, to_char(i.period_start,'Mon DD') || ' – ' || to_char(i.period_end,'Mon DD') AS period, i.booking_count, i.booking_fee_cents, i.open_play_count, i.open_play_fee_cents,
@@ -356,12 +411,13 @@ async function Billing({ status }: { status?: string }) {
   return (
     <>
       <form action={runInvoices} className="app-card inline-form">
-        <h2 style={{ marginRight: "auto" }}>Create weekly statements</h2>
-        <label className="hint" htmlFor="date">Any day in the week</label>
+        <h2 style={{ marginRight: "auto" }}>Create {settings.period} statements</h2>
+        <label className="hint" htmlFor="date">Any day in the {settings.period === "monthly" ? "month" : "week"}</label>
         <input id="date" name="date" type="date" className="input" defaultValue={lastWeek} max={today} />
         <button className="btn btn-sm" type="submit">Create statements</button>
-        <p className="hint" style={{ flexBasis: "100%" }}>This runs automatically every Monday for the week before (Monday to Sunday), and owners are emailed. Each statement adds up your cut on that week&apos;s court bookings and open-play check-ins. Venues that owe nothing are skipped; running it again never duplicates.</p>
+        <p className="hint" style={{ flexBasis: "100%" }}>This runs automatically every day for any {settings.period === "monthly" ? "month" : "week (Monday to Sunday)"} that has ended, and owners are emailed. Running it here for the current period bills what is owed so far; the rest goes on the next statement. Each booking and check-in is billed once, never twice.</p>
       </form>
+      <VenueBilling />
       <section className="app-card">
         <div className="inline-form">
           <h2 style={{ marginRight: "auto" }}>Statements</h2>
@@ -415,10 +471,19 @@ async function BillingSettings() {
   return (
     <>
       <form action={saveBilling} className="app-card form-grid" style={{ maxWidth: 720 }}>
-        <h2>Weekly statements</h2>
-        <p className="hint">Each Monday every venue gets a statement of your cut for the week before.</p>
+        <h2>Statements</h2>
+        <div className="field"><label htmlFor="period">How often venues get a statement</label>
+          <select id="period" name="period" className="select" defaultValue={billing.period}>
+            <option value="weekly">Weekly (every Monday, for the week before)</option>
+            <option value="monthly">Monthly (on the 1st, for the month before)</option>
+          </select>
+          <p className="hint">Changing this takes effect from the day after each venue&apos;s last statement, so no day is billed twice or skipped.</p>
+        </div>
         <div className="field"><label htmlFor="due_days">Days a venue has to pay after the statement</label><input id="due_days" name="due_days" type="number" min={0} max={60} className="input" defaultValue={billing.due_days} /></div>
         <label className="check"><input type="checkbox" name="auto_pause" value="1" defaultChecked={billing.auto_pause} /> <span>Pause a venue automatically when a statement is past due (no new bookings or check-ins until it is paid)</span></label>
+        <div className="field"><label htmlFor="prepaid_after_late">Move a venue to pay-first credit after this many late statements (0 = never automatically)</label><input id="prepaid_after_late" name="prepaid_after_late" type="number" min={0} max={12} className="input" defaultValue={billing.prepaid_after_late} style={{ maxWidth: 120 }} />
+          <p className="hint">Pay-first venues top up Playbook credit; statements are paid from it and bookings pause when it runs out. You can switch any venue back under Statements → Venue billing; only late payments after that count again.</p>
+        </div>
         <div className="field"><label htmlFor="manual_instructions">How venues pay you (shown on statements)</label><textarea id="manual_instructions" name="manual_instructions" className="input textarea" defaultValue={billing.manual_instructions} placeholder="e.g. GCash 0917 000 0000 (Playbook) or BDO account …, then send the reference number." /></div>
         {!billing.manual_instructions && !pm && <div className="alert alert-warn">Venues have no way to pay you yet. Add payment instructions here or connect PayMongo below.</div>}
         <button className="btn" type="submit">Save statement settings</button>

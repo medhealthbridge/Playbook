@@ -12,7 +12,10 @@ import { q1 } from "@/lib/server/db";
 import { emailBookingConfirmed } from "@/lib/server/notify";
 import { checkoutPayments } from "@/lib/server/paymongo";
 import { getSession, isPlatformAdmin, venueRole } from "@/lib/server/session";
-import { cancelBooking, confirmAtVenue, payOnline, updateBookingExtras } from "../actions";
+import { cancelBooking, confirmAtVenue, payOnline, updateBookingExtras, uploadBookingReceipt } from "../actions";
+import { qrReady, receiptsForBooking, venueQr } from "@/lib/server/receipts";
+import { ImageInput } from "@/components/portal/ImageInput";
+import { reviewReceipt } from "../../venue/actions";
 import { RentalFields } from "@/components/portal/RentalFields";
 import { rentalLinesFor, venueRentals } from "@/lib/server/rentals";
 import { postBookingMessage } from "../../messages/actions";
@@ -65,7 +68,14 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
   const cancellable = canCancel(b.status, b.date, b.start_min, Date.now());
   const refundIfNow = refundCents(b.paid_cents, b.date, b.start_min, v.free_cancel_hours, Date.now());
   const balance = Math.max(0, b.price_cents - b.paid_cents);
-  const [rentalItems, rentalLines] = await Promise.all([b.status === "held" ? venueRentals(v.id) : Promise.resolve([]), rentalLinesFor({ bookingId: b.id })]);
+  const [rentalItems, rentalLines, qr, receipts] = await Promise.all([
+    b.status === "held" ? venueRentals(v.id) : Promise.resolve([]), rentalLinesFor({ bookingId: b.id }), venueQr(v.id), receiptsForBooking(b.id),
+  ]);
+  const pending = receipts.find((r) => r.status === "pending");
+  const lastRejected = !pending ? receipts.find((r) => r.status === "rejected") : undefined;
+  const free = b.price_cents <= 0;
+  const qrOn = qrReady(qr);
+  const payNow = b.deposit_cents > 0 && b.deposit_cents < b.price_cents ? b.deposit_cents : b.price_cents;
 
   return (
     <main id="main" className="app-shell">
@@ -101,7 +111,16 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
           {b.status === "held" && isPlayer && (
             <section className="app-card">
               <div className="inline-form"><h2 style={{ marginRight: "auto" }}>2. Confirm your booking</h2>{b.hold_expires_at && <HoldTimer until={b.hold_expires_at} />}</div>
-              <p className="hint">We&apos;re holding this time for you. Confirm before the timer runs out.</p>
+              <p className="hint">{pending ? "Your receipt is with the venue. We keep this time for you until they check it." : "We're holding this time for you. Confirm before the timer runs out."}</p>
+              {lastRejected && <div className="alert alert-error">The venue couldn&apos;t accept your receipt: {lastRejected.reason}. Upload a new one or pay another way.</div>}
+              {pending ? (
+                <div className="alert alert-info">Receipt for {peso(pending.amount_cents)} sent {when(pending.created_at)}{pending.reference ? ` · ref ${pending.reference}` : ""}. You&apos;ll see Confirmed here once {v.name} approves it.</div>
+              ) : free ? (
+                <form action={confirmAtVenue}>
+                  <input type="hidden" name="id" value={b.id} />
+                  <button className="btn" type="submit">Confirm free booking</button>
+                </form>
+              ) : (
               <div className="chip-row">
                 {online && (
                   <form action={payOnline}>
@@ -115,7 +134,47 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
                     <button className={`btn ${online ? "btn-outline" : ""}`} type="submit">Confirm · pay {peso(b.price_cents)} at the venue</button>
                   </form>
                 )}
-                {!online && !v.allow_pay_at_venue && <p className="hint">This venue hasn&apos;t set up payments yet. Contact them at {v.phone}.</p>}
+                {!online && !v.allow_pay_at_venue && !qrOn && <p className="hint">This venue hasn&apos;t set up payments yet. Contact them at {v.phone}.</p>}
+              </div>
+              )}
+              {!pending && !free && qrOn && (
+                <details className="qr-pay" open={!online && !v.allow_pay_at_venue}>
+                  <summary>Pay {peso(payNow)} with the venue&apos;s QR (GCash, Maya or bank) and upload your receipt</summary>
+                  <div className="qr-pay-body">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/api/venue/${v.id}/qr`} alt={`Payment QR for ${v.name}`} className="qr-pay-img" width={240} height={240} />
+                    <div>
+                      <p><strong>{qr!.qr_pay_label}</strong></p>
+                      <ol className="plain-list">
+                        <li>1. Scan or save this QR in your GCash, Maya or bank app.</li>
+                        <li>2. Pay exactly <strong>{peso(payNow)}</strong>{payNow < b.price_cents ? ` (deposit; ${peso(b.price_cents - payNow)} at the venue)` : ""}.</li>
+                        <li>3. Upload the screenshot of the successful payment below.</li>
+                      </ol>
+                      <p className="hint">The money goes straight to the venue. Check the account name matches before you pay.</p>
+                    </div>
+                  </div>
+                  <form action={uploadBookingReceipt} className="form-grid">
+                    <input type="hidden" name="id" value={b.id} />
+                    <div className="field-row">
+                      <div className="field"><label htmlFor="amount">Amount you paid (₱)</label><input id="amount" name="amount" inputMode="decimal" className="input" defaultValue={payNow / 100} required /></div>
+                      <div className="field"><label htmlFor="reference">Reference number</label><input id="reference" name="reference" className="input" maxLength={60} placeholder="From the receipt" /></div>
+                    </div>
+                    <ImageInput id="receipt" name="receipt" label="Payment screenshot" required hint="JPG, PNG or WebP. Only you and the venue can see it; it is deleted after 60 days." />
+                    <button className="btn" type="submit">Send receipt</button>
+                  </form>
+                </details>
+              )}
+            </section>
+          )}
+
+          {(staffRole === "owner" || staffRole === "manager") && pending && (
+            <section className="app-card">
+              <h2>Receipt to review</h2>
+              <p>{b.customer_name} says they paid <strong>{peso(pending.amount_cents)}</strong>{pending.reference ? ` · ref ${pending.reference}` : ""} · {when(pending.created_at)}. Booking total {peso(b.price_cents)}.</p>
+              {pending.has_image && <p><a href={`/api/receipt/${pending.id}`} target="_blank" rel="noopener">Open the screenshot</a> and check it against your GCash, Maya or bank app before approving.</p>}
+              <div className="chip-row">
+                <form action={reviewReceipt}><input type="hidden" name="venue_id" value={b.venue_id} /><input type="hidden" name="id" value={pending.id} /><input type="hidden" name="back" value={`/venue/${b.venue_id}?tab=payments`} /><input type="hidden" name="decision" value="approve" /><button className="btn btn-sm" type="submit">Approve and confirm</button></form>
+                <form action={reviewReceipt} className="inline-form"><input type="hidden" name="venue_id" value={b.venue_id} /><input type="hidden" name="id" value={pending.id} /><input type="hidden" name="back" value={`/venue/${b.venue_id}?tab=payments`} /><input type="hidden" name="decision" value="reject" /><input className="input" name="reason" placeholder="Reason (the player sees it)" aria-label="Reason for rejecting" /><button className="btn btn-sm btn-outline" type="submit">Reject</button></form>
               </div>
             </section>
           )}

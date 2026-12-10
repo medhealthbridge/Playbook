@@ -51,8 +51,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
 
 async function handle(eventId: string, venueId: string, type: string, obj: Event["data"]["attributes"]["data"]) {
   if (type === "checkout_session.payment.paid" && obj.attributes.metadata?.open_play_player_id) {
+    // Only a player in one of this venue's sessions: a venue's webhook can't mark another venue's players paid.
+    const owned = await q1("SELECT 1 FROM open_play_player p JOIN open_play_session s ON s.id=p.session_id WHERE p.id=$1 AND s.venue_id=$2", [obj.attributes.metadata.open_play_player_id, venueId]);
+    if (!owned) return NextResponse.json({ ok: true, ignored: "not this venue's player" });
     const paid = (obj.attributes.payments ?? []).filter((p) => p.attributes.status === "paid");
-    await markOpenPlayPaid(obj.attributes.metadata.open_play_player_id, paid.reduce((s, p) => s + p.attributes.amount, 0), paid[0]?.id ?? null);
+    await markOpenPlayPaid(obj.attributes.metadata.open_play_player_id, paid.reduce((s, p) => s + p.attributes.amount, 0), paid[0]?.id ?? null, { checkoutId: obj.id });
     return NextResponse.json({ ok: true });
   }
   if (type === "checkout_session.payment.paid") {

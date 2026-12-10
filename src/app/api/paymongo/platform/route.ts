@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { verifyPaymongoSignature } from "@/lib/payments/paymongoSignature";
-import { markInvoicePaid, platformPaymongo } from "@/lib/server/billing";
+import { addCredit, markInvoicePaid, platformPaymongo } from "@/lib/server/billing";
 import { decrypt } from "@/lib/server/crypto";
 import { q, q1 } from "@/lib/server/db";
 
 export const dynamic = "force-dynamic";
 
-// Webhook on Playbook's own PayMongo account: venue invoice payments.
+// Webhook on Playbook's own PayMongo account: venue statement payments and pay-first credit top-ups.
 export async function POST(req: Request) {
   const raw = await req.text();
   const pm = await platformPaymongo();
@@ -20,6 +20,14 @@ export async function POST(req: Request) {
   try {
     if (evt.data.attributes.type === "checkout_session.payment.paid") {
       const obj = evt.data.attributes.data;
+      const paidNow = (obj.attributes.payments ?? []).filter((p) => p.attributes.status === "paid");
+      const topUpVenue = obj.attributes.metadata?.credit_topup;
+      if (topUpVenue) {
+        const cents = paidNow.reduce((n, p) => n + p.attributes.amount, 0);
+        // Keyed by the payment id, so the webhook and the owner's return page can't both add it.
+        if (cents > 0 && paidNow[0]) await addCredit(topUpVenue, cents, { kind: "topup", paymentRef: `pm:${paidNow[0].id}`, note: "Online top-up" });
+        return NextResponse.json({ ok: true });
+      }
       const invoiceId = obj.attributes.metadata?.invoice_id ?? (await q1<{ id: string }>("SELECT id FROM invoice WHERE checkout_session_id=$1", [obj.id]))?.id;
       const paid = (obj.attributes.payments ?? []).filter((p) => p.attributes.status === "paid");
       if (invoiceId) await markInvoicePaid(invoiceId, "PayMongo", null, paid[0]?.id);

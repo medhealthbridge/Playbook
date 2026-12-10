@@ -5,12 +5,13 @@ import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { Flash, PortalHeader, peso } from "@/components/portal/Portal";
 import { formatDate, formatRange } from "@/lib/booking/time";
 import { q } from "@/lib/server/db";
-import { gamesPlayed, liveGames, sessionById, sessionPlayers, type Player } from "@/lib/server/openplay";
+import { gamesPlayed, liveGames, playerDue, sessionById, sessionPlayers, type Player } from "@/lib/server/openplay";
 import { requireVenueRole } from "@/lib/server/session";
 import { PaymentBell } from "@/components/portal/PaymentBell";
 import { RentalFields } from "@/components/portal/RentalFields";
 import { venueRentals } from "@/lib/server/rentals";
-import { fill, gameOver, sessionStatus, staffCheckIn, staffPlayerStatus, staffVoid, staffWalkIn } from "../../../../openplay/actions";
+import { fill, findPass, gameOver, sessionStatus, staffCheckIn, staffPlayerStatus, staffVoid, staffWalkIn } from "../../../../openplay/actions";
+import { pendingReceipts } from "@/lib/server/receipts";
 
 export const metadata: Metadata = { title: "Open play — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -23,13 +24,15 @@ export default async function OpenPlayControl({ params, searchParams }: { params
   await requireVenueRole(id, "staff");
   const s = await sessionById(sid);
   if (!s || s.venue_id !== id) notFound();
-  const [players, games, courts, played, rentals] = await Promise.all([
+  const [players, games, courts, played, rentals, receipts] = await Promise.all([
     sessionPlayers(sid),
     liveGames(sid),
     q<{ id: string; name: string }>("SELECT id, name FROM resource WHERE id = ANY($1) ORDER BY sort, created_at", [s.court_ids]),
     gamesPlayed(sid),
     venueRentals(id),
+    pendingReceipts(id),
   ]);
+  const playReceipts = receipts.filter((r) => r.open_play_player_id && players.some((p) => p.id === r.open_play_player_id));
   const byId = new Map(players.map((p) => [p.id, p]));
   const waiting = players.filter((p) => p.status === "waiting");
   const registered = players.filter((p) => p.status === "registered");
@@ -43,6 +46,12 @@ export default async function OpenPlayControl({ params, searchParams }: { params
       {Object.entries(more).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
     </>
   );
+  const groupTag = (p: Player) => {
+    if (p.leader_id) return ` · with ${byId.get(p.leader_id)?.name ?? "group"}`;
+    const n = players.filter((x) => x.leader_id === p.id && x.status !== "left").length;
+    return n ? ` · group of ${n + 1}` : "";
+  };
+  const freeUsed = players.filter((p) => p.fee_cents === 0 && !p.voided_at && (p.status !== "left" || p.checked_in_at)).length;
   const names = (ids: string[]) => ids.map((i) => byId.get(i)?.name ?? "?").join(" & ");
   const live = s.status === "live";
 
@@ -69,7 +78,7 @@ export default async function OpenPlayControl({ params, searchParams }: { params
             <div className="stat"><b>{waiting.length}</b><span>Waiting</span></div>
             <div className="stat"><b>{playing.length}</b><span>On court</span></div>
             <div className="stat"><b>{played?.n ?? 0}</b><span>Games played</span></div>
-            <div className="stat"><b>{peso(collected)}</b><span>Collected ({peso(s.fee_cents)} each, plus rentals)</span></div>
+            <div className="stat"><b>{peso(collected)}</b><span>Collected ({s.fee_cents ? `${peso(s.fee_cents)} each` : "free session"}{s.free_slots && s.fee_cents ? `, ${Math.min(freeUsed, s.free_slots)}/${s.free_slots} free spots used` : ""}, plus rentals)</span></div>
           </div>
 
           <section className="app-card">
@@ -120,7 +129,7 @@ export default async function OpenPlayControl({ params, searchParams }: { params
                   {waiting.map((p, i) => (
                     <li key={p.id}>
                       <span className="op-pos">{i + 1}</span>
-                      <span className="op-name">{p.name}<span className="hint"> · {SKILL[p.skill]} · {p.games_played} games</span></span>
+                      <span className="op-name">{p.name}<span className="hint"> · {SKILL[p.skill]} · {p.games_played} games{groupTag(p)}</span></span>
                       <PlayerAction p={p} status="resting" label="Rest" hidden={hidden} />
                       <PlayerAction p={p} status="left" label="Left" hidden={hidden} />
                       {p.games_played === 0 && (
@@ -148,14 +157,23 @@ export default async function OpenPlayControl({ params, searchParams }: { params
             <aside className="app-stack">
               <section className="app-card">
                 <h3>Check in ({registered.length})</h3>
-                <p className="hint">No payment, no play: type the cash you received, or the player pays online and shows as paid.</p>
+                <p className="hint">Scan the player&apos;s pass with your phone camera to check in their whole group, or type the code from their screen. No payment, no play.</p>
+                <form action={findPass} className="inline-form">
+                  {hidden()}
+                  <label className="hint" htmlFor="pass_code">Pass code</label>
+                  <input id="pass_code" name="pass_code" className="input" maxLength={8} autoComplete="off" autoCapitalize="characters" placeholder="e.g. K7M2QX" style={{ maxWidth: 120, textTransform: "uppercase" }} required />
+                  <button className="btn btn-xs" type="submit">Open pass</button>
+                </form>
+                {playReceipts.length > 0 && (
+                  <div className="alert alert-info">{playReceipts.length} QR payment receipt{playReceipts.length > 1 ? "s" : ""} to check: <Link href={`/venue/${id}?tab=payments`}>review under Payments</Link>.</div>
+                )}
                 {registered.length === 0 ? <p className="hint">Players who join with the QR code appear here.</p> : (
                   <ul className="op-queue">
                     {registered.map((p) => {
-                      const due = Math.max(0, s.fee_cents + p.rental_cents - p.paid_cents);
+                      const due = playerDue(p, s);
                       return (
                         <li key={p.id}>
-                          <span className="op-name">{p.name}<span className="hint"> · {SKILL[p.skill]}{p.rental_cents > 0 ? ` · rentals ${peso(p.rental_cents)}` : ""}</span>{p.paid_online && <> <span className="badge badge-ok">paid online</span></>}</span>
+                          <span className="op-name">{p.name}<span className="hint"> · {SKILL[p.skill]}{p.rental_cents > 0 ? ` · rentals ${peso(p.rental_cents)}` : ""}{p.fee_cents === 0 && s.fee_cents > 0 ? " · free spot" : ""}{groupTag(p)}</span>{p.paid_online && <> <span className="badge badge-ok">paid online</span></>}{p.pay_method === "qr" && <> <span className="badge badge-ok">paid by QR</span></>}</span>
                           <form action={staffCheckIn} className="inline-form">
                             {hidden({ player_id: p.id })}
                             {due > 0 ? (
@@ -180,7 +198,7 @@ export default async function OpenPlayControl({ params, searchParams }: { params
                   <div className="field"><label htmlFor="wk-skill">Level</label>
                     <select id="wk-skill" name="skill" className="select" defaultValue="intermediate"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Expert</option></select>
                   </div>
-                  <div className="field"><label htmlFor="wk-paid">Cash received (₱)</label><input id="wk-paid" name="paid" inputMode="decimal" className="input" placeholder={String(s.fee_cents / 100)} required /></div>
+                  <div className="field"><label htmlFor="wk-paid">Cash received (₱)</label><input id="wk-paid" name="paid" inputMode="decimal" className="input" placeholder={String(freeUsed < s.free_slots ? 0 : s.fee_cents / 100)} required={s.fee_cents > 0 && freeUsed >= s.free_slots} /></div>
                 </div>
                 <RentalFields items={rentals} />
                 <button className="btn btn-sm" type="submit">Add to queue</button>

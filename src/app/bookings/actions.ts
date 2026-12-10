@@ -8,7 +8,8 @@ import { decrypt } from "@/lib/server/crypto";
 import { audit, q, q1, tx } from "@/lib/server/db";
 import { depositCents } from "@/lib/booking/engine";
 import { readRentalLines, rentalTotal, replaceRentalLines } from "@/lib/server/rentals";
-import { int, str } from "@/lib/server/form";
+import { int, pesoToCents, str } from "@/lib/server/form";
+import { ReceiptError, cleanImage, qrReady, submitBookingReceipt, venueQr } from "@/lib/server/receipts";
 import { emailBookingCancelled, emailBookingConfirmed } from "@/lib/server/notify";
 import { createCheckout, refund } from "@/lib/server/paymongo";
 import { getSession, isPlatformAdmin, venueRole } from "@/lib/server/session";
@@ -56,9 +57,10 @@ async function loadForPlayer(formData: FormData) {
 
 export async function confirmAtVenue(formData: FormData) {
   const { b, v, user } = await loadForPlayer(formData);
-  if (!v.allow_pay_at_venue) err(`/bookings/${b.id}`, "This venue requires online payment.");
+  const free = b.price_cents <= 0;
+  if (!free && !v.allow_pay_at_venue) err(`/bookings/${b.id}`, "This venue requires online payment.");
   try {
-    const done = await confirmBooking(b.id, { method: "at_venue", actorId: user.id });
+    const done = await confirmBooking(b.id, { method: free ? "free" : "at_venue", actorId: user.id });
     await emailBookingConfirmed(done, v, await courtName(b.resource_id));
   } catch (e) {
     if (e instanceof BookingError) err(`/bookings/${b.id}`, e.message);
@@ -150,4 +152,22 @@ export async function updateBookingExtras(formData: FormData) {
   await audit(user.id, "booking.extras", "booking", b.id, { party, rental });
   revalidatePath(path);
   redirect(`${path}?ok=${encodeURIComponent("Saved. Now confirm your booking below.")}`);
+}
+
+/** Player paid the venue's own QR and uploads the screenshot. The venue approves it; the booking stays held until then. */
+export async function uploadBookingReceipt(formData: FormData) {
+  const { b, v, user } = await loadForPlayer(formData);
+  const path = `/bookings/${b.id}`;
+  if (!qrReady(await venueQr(v.id))) err(path, "This venue doesn't take QR payments.");
+  const amount = pesoToCents(formData, "amount");
+  const reference = str(formData, "reference", 60);
+  try {
+    const img = await cleanImage(formData.get("receipt"), "receipt");
+    await submitBookingReceipt(b.id, user.id, amount, reference, img);
+  } catch (e) {
+    if (e instanceof ReceiptError) err(path, e.message);
+    throw e;
+  }
+  revalidatePath(path);
+  redirect(`${path}?ok=${encodeURIComponent("Receipt sent. The venue checks it and confirms your booking; we keep the time for you meanwhile.")}`);
 }

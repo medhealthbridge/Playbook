@@ -92,8 +92,8 @@ const alertText = (body) => ((body.match(/role="alert">([^<]*)</) || [])[1] || '
   const good = { name: 'RegQA Server', country: 'PH', province: 'Cebu', area: 'Cebu City', address: '12 Mango Avenue, Cebu City', phone: '0917 123 4567', business_name: 'Reg QA Sports Inc.', business_reg_no: 'DTI-7654321',
     open_time: '07:00', close_time: '22:00', deposit_percent: '50', free_cancel_hours: '24', court_name_0: 'Court A', court_sport_0: 'pickleball', court_rate_0: '500', court_indoor_0: 'indoor', agree: 'on', agree_privacy: 'on' };
   const post = (over) => replay(p, `${B}/venue/new`, fields, { ...good, ...over });
-  await check('T-REG-04', 'Server refuses rates "0", "-5", "abc" and a row with a sport or price but no name; the answer carries the typed values; nothing is saved', async () => {
-    const cases = [['rate 0', { court_rate_0: '0' }, 'hourly rate'], ['rate -5', { court_rate_0: '-5' }, 'hourly rate'], ['rate abc', { court_rate_0: 'abc' }, 'hourly rate'],
+  await check('T-REG-04', 'Server refuses rates "-5", "abc" and a row with a sport or price but no name; the answer carries the typed values; nothing is saved', async () => {
+    const cases = [['rate -5', { court_rate_0: '-5' }, 'hourly rate'], ['rate abc', { court_rate_0: 'abc' }, 'hourly rate'],
       ['row 2 has a sport but no name', { court_sport_1: 'tennis' }, 'Row 2'], ['row 3 has a price but no name', { court_rate_2: '300' }, 'Row 3']];
     const out = []; let ok = true;
     for (const [label, over, expect] of cases) {
@@ -105,8 +105,8 @@ const alertText = (body) => ((body.match(/role="alert">([^<]*)</) || [])[1] || '
     }
     return [ok, out.join(' | ')];
   });
-  await check('T-REG-05', 'Server accepts ordinary price spellings and saves the right amount', async () => {
-    const cases = [['500', 50000], ['₱1,200.50', 120050], ['P 750', 75000], ['Php 600', 60000], ['1 500', 150000], ['500/hr', 50000], ['₱ 2,000 per hour', 200000]];
+  await check('T-REG-05', 'Server accepts ordinary price spellings and saves the right amount (0 = a free court)', async () => {
+    const cases = [['0', 0], ['500', 50000], ['₱1,200.50', 120050], ['P 750', 75000], ['Php 600', 60000], ['1 500', 150000], ['500/hr', 50000], ['₱ 2,000 per hour', 200000]];
     const out = []; let ok = true;
     for (const [rate, cents] of cases) {
       const name = `RegQA Rate ${out.length}`;

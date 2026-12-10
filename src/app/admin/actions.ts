@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { audit, q, q1 } from "@/lib/server/db";
 import { actionEmail, sendEmail } from "@/lib/server/email";
-import { int, str } from "@/lib/server/form";
+import { int, pesoToCents, str } from "@/lib/server/form";
 import { requireAdmin } from "@/lib/server/session";
-import { generateInvoices, markInvoicePaid, platformPaymongo, putSetting } from "@/lib/server/billing";
+import { addCredit, generateInvoices, markInvoicePaid, platformPaymongo, putSetting, setBillingMode } from "@/lib/server/billing";
 import type { CutRule } from "@/lib/booking/engine";
 import { decrypt, encrypt } from "@/lib/server/crypto";
 import { PaymongoError, createWebhook, disableWebhook, keyMode, verifySecretKey } from "@/lib/server/paymongo";
@@ -106,7 +106,7 @@ export async function runInvoices(formData: FormData) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) back("billing", { error: "Pick a date in the week to bill." });
   const r = await generateInvoices(date, admin.id);
   revalidatePath("/admin");
-  redirect(`/admin?tab=billing&ok=${encodeURIComponent(`Week ${r.start} to ${r.end}: ${r.created} statement(s) created, ${r.skipped} skipped (nothing owed or already created).`)}`);
+  redirect(`/admin?tab=billing&ok=${encodeURIComponent(`Period ${r.start} to ${r.end}: ${r.created} statement(s) created, ${r.skipped} skipped (nothing new owed).`)}`);
 }
 
 export async function setInvoiceStatus(formData: FormData) {
@@ -128,9 +128,14 @@ export async function saveBilling(formData: FormData) {
   const admin = await requireAdmin();
   const dueDays = int(formData, "due_days", 7);
   if (dueDays < 0 || dueDays > 60) back("settings", { error: "Days to pay must be 0–60." });
-  const billing = { manual_instructions: str(formData, "manual_instructions", 600), due_days: dueDays, auto_pause: str(formData, "auto_pause") === "1" };
+  const late = int(formData, "prepaid_after_late", 1);
+  if (late < 0 || late > 12) back("settings", { error: "Late statements before pay-first must be 0–12." });
+  const billing = {
+    manual_instructions: str(formData, "manual_instructions", 600), due_days: dueDays, auto_pause: str(formData, "auto_pause") === "1",
+    period: str(formData, "period", 10) === "monthly" ? "monthly" : "weekly", prepaid_after_late: late,
+  };
   await putSetting("billing", billing, admin.id);
-  await audit(admin.id, "billing.settings", "platform", null, { dueDays, auto_pause: billing.auto_pause });
+  await audit(admin.id, "billing.settings", "platform", null, { dueDays, auto_pause: billing.auto_pause, period: billing.period, prepaid_after_late: late });
   revalidatePath("/admin");
   back("settings", { ok: "Statement settings saved." });
 }
@@ -156,4 +161,29 @@ export async function connectPlatformPaymongo(formData: FormData) {
   await audit(admin.id, "billing.paymongo_connect", "platform", null, { mode });
   revalidatePath("/admin");
   back("settings", { ok: `Your PayMongo account is connected (${mode} mode). Venues can pay invoices online.` });
+}
+
+/** Admin moves one venue between standard billing and pay-first credit. Counting late statements restarts from now. */
+export async function setVenueBillingMode(formData: FormData) {
+  const admin = await requireAdmin();
+  const venueId = str(formData, "venue_id", 60);
+  const mode = str(formData, "mode", 10) === "prepaid" ? "prepaid" : "standard";
+  const reason = str(formData, "reason", 200);
+  if (reason.length < 4) back("billing", { error: "Give a reason (the owner sees it)." });
+  await setBillingMode(venueId, mode, `${reason} (by Playbook)`, admin.id);
+  revalidatePath("/admin");
+  back("billing", { ok: mode === "prepaid" ? "Venue is now pay-first." : "Venue is back on standard billing." });
+}
+
+/** Admin records credit a venue paid outside PayMongo (GCash, bank). The reference keeps it from being added twice. */
+export async function recordCredit(formData: FormData) {
+  const admin = await requireAdmin();
+  const venueId = str(formData, "venue_id", 60);
+  const cents = pesoToCents(formData, "amount");
+  const ref = str(formData, "ref", 80);
+  if (!Number.isFinite(cents) || cents <= 0) back("billing", { error: "Enter the amount received." });
+  if (ref.length < 3) back("billing", { error: "Enter the payment reference." });
+  const added = await addCredit(venueId, cents, { kind: "topup", paymentRef: `manual:${ref}`, note: `Recorded by Playbook · ${ref}`, actorId: admin.id });
+  revalidatePath("/admin");
+  back("billing", added ? { ok: "Credit added. Open statements it covers were paid from it." } : { error: "That reference was already recorded." });
 }

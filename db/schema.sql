@@ -203,8 +203,7 @@ CREATE TABLE IF NOT EXISTS invoice (
   paid_at             timestamptz,
   note                text,
   created_by          text REFERENCES "user"(id) ON DELETE SET NULL,
-  created_at          timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (venue_id, period_start)
+  created_at          timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS invoice_status_idx ON invoice (status, due_date);
 
@@ -422,3 +421,109 @@ UPDATE venue SET province = 'Metro Manila'
                 'Parañaque','Pasay','Pasig','Pateros','Quezon City','San Juan','Taguig','Valenzuela');
 ALTER TABLE venue ADD COLUMN IF NOT EXISTS place text GENERATED ALWAYS AS (area || coalesce(', ' || province, '')) STORED;
 CREATE INDEX IF NOT EXISTS venue_place_idx ON venue (country, province, area) WHERE status = 'active';
+
+-- ---------------------------------------------------------------- Payments batch (Dec 2026)
+-- Free play: a ₱0 court, a free day, or the first N open-play players free. Free carries no Playbook cut.
+CREATE TABLE IF NOT EXISTS venue_free_day (
+  id           text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  venue_id     text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  date         date NOT NULL,
+  resource_ids text[],            -- NULL = every court
+  note         text,
+  created_by   text REFERENCES "user"(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (venue_id, date)
+);
+ALTER TABLE open_play_session ADD COLUMN IF NOT EXISTS free_slots int NOT NULL DEFAULT 0 CHECK (free_slots BETWEEN 0 AND 200);
+
+-- What each open-play player owes for the session (0 for a free slot). Old rows take the session fee.
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS fee_cents int CHECK (fee_cents >= 0);
+UPDATE open_play_player p SET fee_cents = s.fee_cents FROM open_play_session s WHERE s.id = p.session_id AND p.fee_cents IS NULL;
+
+-- Open-play groups: one account registers friends (rows with no account) and runs the group.
+-- The leader gets a check-in pass: a long token for the QR and a short code to type.
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS leader_id text REFERENCES open_play_player(id) ON DELETE CASCADE;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS registered_by text REFERENCES "user"(id) ON DELETE SET NULL;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS checkin_token text UNIQUE;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS checkin_code text;
+CREATE UNIQUE INDEX IF NOT EXISTS open_play_player_code_idx ON open_play_player (session_id, checkin_code) WHERE checkin_code IS NOT NULL;
+CREATE INDEX IF NOT EXISTS open_play_player_leader_idx ON open_play_player (leader_id) WHERE leader_id IS NOT NULL;
+
+-- New ways to pay: a venue's own QR (player uploads a receipt) and free.
+ALTER TABLE open_play_player DROP CONSTRAINT IF EXISTS open_play_player_pay_method_check;
+ALTER TABLE open_play_player ADD CONSTRAINT open_play_player_pay_method_check CHECK (pay_method IN ('cash', 'online', 'qr', 'free'));
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS booking_pay_method_check;
+ALTER TABLE booking ADD CONSTRAINT booking_pay_method_check CHECK (pay_method IN ('online', 'at_venue', 'cash', 'gcash_manual', 'qr', 'free'));
+
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS qr_pay_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS qr_pay_label text;
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS qr_pay_image bytea;
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS qr_pay_mime text;
+
+-- A player's proof of payment to the venue's QR. The venue approves or rejects it. Images are cleared after 60 days.
+CREATE TABLE IF NOT EXISTS payment_receipt (
+  id                  text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  venue_id            text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  booking_id          text REFERENCES booking(id) ON DELETE CASCADE,
+  open_play_player_id text REFERENCES open_play_player(id) ON DELETE CASCADE,
+  amount_cents        int  NOT NULL CHECK (amount_cents > 0),
+  reference           text,
+  image               bytea,
+  mime                text,
+  status              text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  reason              text,
+  reviewed_by         text REFERENCES "user"(id) ON DELETE SET NULL,
+  reviewed_at         timestamptz,
+  created_by          text REFERENCES "user"(id) ON DELETE SET NULL,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  CHECK ((booking_id IS NULL) <> (open_play_player_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS payment_receipt_venue_idx ON payment_receipt (venue_id, status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS payment_receipt_one_pending_booking ON payment_receipt (booking_id) WHERE status = 'pending';
+CREATE UNIQUE INDEX IF NOT EXISTS payment_receipt_one_pending_player ON payment_receipt (open_play_player_id) WHERE status = 'pending';
+
+-- Statements: weekly or monthly (admin setting), billed from the day after billed_through. Never bills a day twice.
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS billed_through date;
+-- One time: existing venues were billed weekly up to last Sunday (or their latest statement).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM platform_setting WHERE key = 'migrated_billed_through') THEN
+    UPDATE venue v SET billed_through = greatest(
+      (date_trunc('week', now() AT TIME ZONE 'Asia/Manila')::date - 1),
+      (SELECT max(period_end) FROM invoice i WHERE i.venue_id = v.id))
+     WHERE billed_through IS NULL AND approved_at IS NOT NULL;
+    INSERT INTO platform_setting (key, value) VALUES ('migrated_billed_through', 'true');
+  END IF;
+END $$;
+
+-- Pay-first credit: a venue that paid late tops up first; usage draws from the balance.
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS billing_mode text NOT NULL DEFAULT 'standard' CHECK (billing_mode IN ('standard', 'prepaid'));
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS billing_mode_reason text;
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS billing_mode_at timestamptz;
+CREATE TABLE IF NOT EXISTS venue_credit (
+  id          bigserial PRIMARY KEY,
+  venue_id    text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  cents       int  NOT NULL CHECK (cents <> 0),
+  kind        text NOT NULL CHECK (kind IN ('topup', 'statement', 'adjust')),
+  invoice_id  text REFERENCES invoice(id) ON DELETE SET NULL,
+  payment_ref text UNIQUE,
+  note        text,
+  created_by  text REFERENCES "user"(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS venue_credit_venue_idx ON venue_credit (venue_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS venue_credit_one_per_invoice ON venue_credit (invoice_id) WHERE kind = 'statement';
+ALTER TABLE venue ADD COLUMN IF NOT EXISTS credit_checkout_id text;
+-- Each billed court booking / open-play check-in points at its statement, so nothing is billed twice and nothing is skipped.
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS invoice_id text REFERENCES invoice(id) ON DELETE SET NULL;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS invoice_id text REFERENCES invoice(id) ON DELETE SET NULL;
+-- A period can now be billed in parts (an admin run mid-period, then the rest), so two statements may share a start day.
+-- The row marks above are the guard against double billing now, not this constraint.
+ALTER TABLE invoice DROP CONSTRAINT IF EXISTS invoice_venue_id_period_start_key;
+CREATE INDEX IF NOT EXISTS invoice_venue_period_idx ON invoice (venue_id, period_start);
+-- One time: late statements from before pay-first existed don't count toward it. Counting starts now for existing venues.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM platform_setting WHERE key = 'migrated_billing_mode_at') THEN
+    UPDATE venue SET billing_mode_at = now() WHERE billing_mode_at IS NULL;
+    INSERT INTO platform_setting (key, value) VALUES ('migrated_billing_mode_at', 'true');
+  END IF;
+END $$;

@@ -158,8 +158,8 @@ holds are refused while it owes, an admin top-up pays the statement from credit 
 | ID | Severity | Finding | Fix | Regression check |
 |---|---|---|---|---|
 | F-2026-12-10-1 | High | Two players joining the last open-play spot at the same moment could both get in (capacity read without a lock). | Joining locks the session row and counts seats inside the lock; free slots are handed out in the same step. | PAY-03, PAY-04 |
-| F-2026-12-10-2 | High (found in self-review) | A venue's PayMongo webhook could mark an open-play player of another venue paid if given that player's id. | The webhook only accepts players in that venue's own sessions. | quality.js webhook checks |
-| F-2026-12-10-3 | Medium (found in self-review) | The receipt review card (Approve / Reject) showed to facilitators, who cannot approve. | Shown to owner and manager only; the action already refused staff. | PAY-12 |
+| F-2026-12-10-2 | High (found in self-review) | A venue's PayMongo webhook could mark an open-play player of another venue paid if given that player's id. | The webhook only accepts players in that venue's own sessions. | none automated (code review); the normal webhook path still passes quality.js and PAY suites |
+| F-2026-12-10-3 | Medium (found in self-review) | The receipt review card (Approve / Reject) showed to facilitators, who cannot approve. | Shown to owner and manager only; the action already refused staff. | none automated for the card itself; the server-side refusal is checked in the payments suite |
 | F-2026-12-10-4 | Medium | Statements could bill the same booking twice when an admin ran a statement mid-week and the cron ran later. | Each billed booking / check-in now points at its statement (`invoice_id`); billing runs under a venue lock. | PAY-16, PAY-17 |
 | F-2026-12-10-5 | Low | The join form showed only 3 friend rows although a group can be 8. | All 7 friend rows shown. | PAY-04 |
 | F-2026-12-10-6 | Low (test only) | PAY-09 locator matched two forms; PAY-16 counted a statement made by qa.js. | Narrower locator; counts from the suite's own start time. | PAY-09, PAY-16 |

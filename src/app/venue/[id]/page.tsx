@@ -22,7 +22,10 @@ import { addFreeDay, removeFreeDay, reviewReceipt, saveQrPay, topUpCredit } from
 import { pendingReceipts, venueQr } from "@/lib/server/receipts";
 import { ImageInput } from "@/components/portal/ImageInput";
 import { creditBalance } from "@/lib/server/billing";
-import { deleteAnnouncement, postAnnouncement } from "../../messages/actions";
+import { deleteAnnouncement, deleteOwnQuestion, postAnnouncement, saveOwnQuestion, saveQuickAnswer, unblockInquirySender } from "../../messages/actions";
+import { FAQ_GROUPS, FAQ_TOPICS } from "@/content/venue-faq";
+import { askStats, autoAnswer, blockedSenders, bookingThreadsWaiting, unansweredQuestions, unreadForVenue, venueFaqs, venueInbox } from "@/lib/server/chat";
+import { QuickAnswerField } from "@/components/portal/QuickAnswerField";
 
 export const metadata: Metadata = { title: "Venue dashboard — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -45,8 +48,9 @@ export default async function VenueDashboard({ params, searchParams }: { params:
     [id],
   );
   if (!venue) notFound();
-  const tab = ["overview", "calendar", "recurring", "openplay", "players", "announcements", "courts", "staff", "payments", "billing", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
+  const tab = ["overview", "calendar", "recurring", "openplay", "players", "messages", "answers", "announcements", "courts", "staff", "payments", "billing", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const canManage = role === "owner" || role === "manager";
+  const unread = await unreadForVenue(id);
   const pendingCount = canManage ? (await q1<{ n: number }>("SELECT count(*)::int AS n FROM payment_receipt WHERE venue_id=$1 AND status='pending'", [id]))!.n : 0;
   const tabs = [
     { key: "overview", label: "Overview", href: `/venue/${id}` },
@@ -54,6 +58,8 @@ export default async function VenueDashboard({ params, searchParams }: { params:
     { key: "recurring", label: "Recurring", href: `/venue/${id}?tab=recurring` },
     { key: "openplay", label: "Open play", href: `/venue/${id}?tab=openplay` },
     { key: "players", label: "Players", href: `/venue/${id}?tab=players` },
+    { key: "messages", label: unread ? `Messages (${unread})` : "Messages", href: `/venue/${id}?tab=messages` },
+    ...(canManage ? [{ key: "answers", label: "Quick answers", href: `/venue/${id}?tab=answers` }] : []),
     ...(canManage ? [{ key: "announcements", label: "News", href: `/venue/${id}?tab=announcements` }] : []),
     { key: "courts", label: "Courts", href: `/venue/${id}?tab=courts` },
     ...(canManage ? [{ key: "staff", label: "Staff", href: `/venue/${id}?tab=staff` }] : []),
@@ -80,6 +86,8 @@ export default async function VenueDashboard({ params, searchParams }: { params:
           {tab === "recurring" && <RecurringTab venueId={id} canManage={canManage} />}
           {tab === "openplay" && <OpenPlayTab venueId={id} canManage={canManage} />}
           {tab === "players" && <PlayersTab venueId={id} isOwner={role === "owner"} />}
+          {tab === "messages" && <MessagesTab venueId={id} canManage={canManage} done={sp.view === "done"} />}
+          {tab === "answers" && canManage && <QuickAnswersTab venueId={id} />}
           {tab === "announcements" && canManage && <Announcements venueId={id} />}
           {tab === "courts" && <><Courts venueId={id} canManage={canManage} /><FreeDays venueId={id} canManage={canManage} /><Rentals venueId={id} canManage={canManage} /></>}
           {tab === "payments" && canManage && <Payments venueId={id} isOwner={role === "owner"} />}
@@ -905,31 +913,13 @@ async function RecurringTab({ venueId, canManage }: { venueId: string; canManage
 }
 
 async function Announcements({ venueId }: { venueId: string }) {
-  const [items, followers, threads] = await Promise.all([
+  const [items, followers] = await Promise.all([
     q<{ id: string; title: string; body: string; created_at: string }>("SELECT id, title, body, created_at FROM venue_announcement WHERE venue_id=$1 ORDER BY created_at DESC LIMIT 50", [venueId]),
     q1<{ n: number }>("SELECT count(*)::int AS n FROM venue_follower WHERE venue_id=$1", [venueId]),
-    q<{ booking_id: string; ref: string; customer_name: string; body: string; created_at: string; author_side: string }>(
-      `SELECT DISTINCT ON (m.booking_id) m.booking_id, b.ref, b.customer_name, m.body, m.created_at, m.author_side
-         FROM booking_message m JOIN booking b ON b.id=m.booking_id WHERE b.venue_id=$1 ORDER BY m.booking_id, m.created_at DESC`,
-      [venueId],
-    ),
   ]);
-  const inbox = threads.sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)).slice(0, 30);
   return (
     <>
-      <section className="app-card">
-        <h2>Player messages</h2>
-        {inbox.length === 0 ? <p className="hint">No messages yet. Players can message you from their booking page.</p> : (
-          <ul className="plain-list">
-            {inbox.map((t) => (
-              <li key={t.booking_id}>
-                <Link href={`/bookings/${t.booking_id}#messages`}>{t.customer_name} · {t.ref}</Link> {t.author_side === "player" && <span className="badge badge-warn">needs reply</span>}
-                <br /><span className="hint">{t.body.slice(0, 120)} · {when(t.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <p className="hint">Player messages are now under <Link href={`/venue/${venueId}?tab=messages`}>Messages</Link>.</p>
       <form action={postAnnouncement} className="app-card form-grid" style={{ maxWidth: 760 }}>
         <h2>Post an announcement</h2>
         <p className="hint">Shown on your venue page. {followers?.n ?? 0} player{followers?.n === 1 ? "" : "s"} follow{followers?.n === 1 ? "s" : ""} you.</p>
@@ -952,6 +942,151 @@ async function Announcements({ venueId }: { venueId: string }) {
               <span className="hint">{when(n.created_at)}</span>
             </article>
           ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+const INQ_STATUS: Record<string, string> = { open: "needs reply", answered: "replied", done: "done" };
+
+async function MessagesTab({ venueId, canManage, done }: { venueId: string; canManage: boolean; done: boolean }) {
+  const [threads, bookingThreads] = await Promise.all([venueInbox(venueId, done ? "done" : "active"), bookingThreadsWaiting(venueId)]);
+  return (
+    <>
+      <section className="app-card">
+        <div className="inline-form">
+          <h2 style={{ marginRight: "auto" }}>Questions from players</h2>
+          <Link className={`btn btn-xs ${done ? "btn-outline" : ""}`} href={`/venue/${venueId}?tab=messages`}>Active</Link>
+          <Link className={`btn btn-xs ${done ? "" : "btn-outline"}`} href={`/venue/${venueId}?tab=messages&view=done`}>Done</Link>
+        </div>
+        {!canManage && <p className="hint">You can read these. The owner or a manager replies.</p>}
+        {threads.length === 0 ? (
+          <p className="hint">{done ? "Nothing marked done yet." : <>No questions waiting. Players ask from your venue page; the bot answers what it can from your <Link href={`/venue/${venueId}?tab=answers`}>Quick answers</Link> and sends the rest here.</>}</p>
+        ) : (
+          <ul className="plain-list inbox">
+            {threads.map((t) => (
+              <li key={t.id} className={t.venue_unread ? "unread" : ""}>
+                <Link href={`/messages/${t.id}`}><strong>{t.player}</strong> · {t.subject}</Link>{" "}
+                <span className={`badge ${t.status === "open" ? "badge-warn" : ""}`}>{t.venue_unread ? "new" : INQ_STATUS[t.status]}</span>
+                <br /><span className="hint">{t.last_side === "venue" ? "You: " : ""}{(t.last_body ?? "").slice(0, 120)} · {when(t.last_message_at)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="app-card">
+        <h3>Messages on bookings</h3>
+        {bookingThreads.length === 0 ? <p className="hint">No booking messages in the last 60 days. Players can message you from their booking page.</p> : (
+          <ul className="plain-list">
+            {bookingThreads.map((t) => (
+              <li key={t.booking_id}>
+                <Link href={`/bookings/${t.booking_id}#messages`}>{t.customer_name} · {t.ref}</Link> {t.author_side === "player" && <span className="badge badge-warn">needs reply</span>}
+                <br /><span className="hint">{t.body.slice(0, 120)} · {when(t.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+async function QuickAnswersTab({ venueId }: { venueId: string }) {
+  const [rows, unanswered, stats, blocked, facts] = await Promise.all([
+    venueFaqs(venueId), unansweredQuestions(venueId), askStats(venueId), blockedSenders(venueId),
+    q1<Parameters<typeof autoAnswer>[1]>(
+      `SELECT id, name, status, address, place, phone, to_char(open_time,'HH24:MI') AS open_time, to_char(close_time,'HH24:MI') AS close_time,
+              deposit_percent, free_cancel_hours, allow_pay_at_venue, paymongo_connected_at, qr_pay_enabled, qr_pay_label FROM venue WHERE id=$1`, [venueId]),
+  ]);
+  const byTopic = new Map(rows.filter((r) => r.topic_key).map((r) => [r.topic_key!, r]));
+  const own = rows.filter((r) => !r.topic_key);
+  const autos = Object.fromEntries(await Promise.all(FAQ_TOPICS.filter((t) => t.auto).map(async (t) => [t.key, await autoAnswer(t.auto!, facts!)] as const)));
+  const answered = FAQ_TOPICS.filter((t) => { const r = byTopic.get(t.key); return r ? r.enabled && (!!t.auto || !!r.answer) : !!t.auto; }).length;
+  return (
+    <>
+      <section className="app-card">
+        <h2>Quick answers</h2>
+        <p>Players ask from your venue page and get these answers right away. Anything the bot can&apos;t answer, they can send to your <Link href={`/venue/${venueId}?tab=messages`}>Messages</Link>.</p>
+        <p className="hint">{answered} of {FAQ_TOPICS.length} common questions answered{own.length ? `, plus ${own.length} of your own` : ""}. Last 30 days: {stats?.total ?? 0} question{stats?.total === 1 ? "" : "s"} asked, {stats?.answered ?? 0} answered by the bot. <strong>Players can see every answer here</strong>, so don&apos;t put private details in them.</p>
+      </section>
+      {unanswered.length > 0 && (
+        <section className="app-card">
+          <h3>Questions the bot couldn&apos;t answer (last 30 days)</h3>
+          <ul className="plain-list">{unanswered.map((u) => <li key={u.question}>“{u.question}”{u.n > 1 ? <span className="hint"> · asked {u.n} times</span> : null}</li>)}</ul>
+          <p className="hint">Answer them below, or add them as your own question.</p>
+        </section>
+      )}
+      {FAQ_GROUPS.map((g) => (
+        <section key={g} className="app-card">
+          <h3>{g}</h3>
+          {FAQ_TOPICS.filter((t) => t.group === g).map((t) => {
+            const r = byTopic.get(t.key);
+            const enabled = r ? r.enabled : true;
+            return (
+              <form key={t.key} action={saveQuickAnswer} className="form-grid qa-item" id={`q-${t.key}`}>
+                <input type="hidden" name="venue_id" value={venueId} />
+                <input type="hidden" name="topic_key" value={t.key} />
+                <label htmlFor={`qa-${t.key}`}><strong>{t.question}</strong></label>
+                {t.auto && (
+                  <p className="hint">Answered from your venue details: <em>{autos[t.key] || "nothing to show yet (add it in Courts or Settings)"}</em>{" "}Add a note below if you like.</p>
+                )}
+                <QuickAnswerField id={`qa-${t.key}`} defaultValue={r?.answer ?? ""} choices={t.choices ?? []} placeholder={t.auto ? "Optional note, e.g. Peak hours are 5–10 PM on weekdays." : "Your answer"} />
+                <div className="inline-form">
+                  <label className="check"><input type="checkbox" name="enabled" value="1" defaultChecked={enabled} /> Bot uses this answer</label>
+                  <button className="btn btn-xs" type="submit">Save</button>
+                  {!t.auto && !r?.answer && <span className="hint">Not answered yet</span>}
+                </div>
+              </form>
+            );
+          })}
+        </section>
+      ))}
+      <section className="app-card" id="own">
+        <h3>Your own questions</h3>
+        <p className="hint">For anything specific to your venue. Keywords are the words players would type (English or Tagalog), separated by commas.</p>
+        {own.map((r) => (
+          <div key={r.id} className="qa-item">
+            <form action={saveOwnQuestion} className="form-grid">
+              <input type="hidden" name="venue_id" value={venueId} />
+              <input type="hidden" name="id" value={r.id} />
+              <label htmlFor={`oq-${r.id}`}>Question</label>
+              <input id={`oq-${r.id}`} name="question" className="input" maxLength={200} defaultValue={r.question ?? ""} required />
+              <label htmlFor={`ok-${r.id}`}>Keywords</label>
+              <input id={`ok-${r.id}`} name="keywords" className="input" maxLength={1000} defaultValue={r.keywords.join(", ")} />
+              <label htmlFor={`oa-${r.id}`}>Answer</label>
+              <textarea id={`oa-${r.id}`} name="answer" className="input textarea" maxLength={1000} defaultValue={r.answer} required />
+              <div className="inline-form">
+                <label className="check"><input type="checkbox" name="enabled" value="1" defaultChecked={r.enabled} /> Bot uses this answer</label>
+                <input type="hidden" name="enabled" value="0" />
+                <button className="btn btn-xs" type="submit">Save</button>
+              </div>
+            </form>
+            <form action={deleteOwnQuestion}><input type="hidden" name="venue_id" value={venueId} /><input type="hidden" name="id" value={r.id} /><button className="btn btn-xs btn-outline" type="submit">Remove</button></form>
+          </div>
+        ))}
+        <form action={saveOwnQuestion} className="form-grid qa-item">
+          <input type="hidden" name="venue_id" value={venueId} />
+          <label htmlFor="oq-new">New question</label>
+          <input id="oq-new" name="question" className="input" maxLength={200} placeholder="Do you have a sauna?" required />
+          <label htmlFor="ok-new">Keywords</label>
+          <input id="ok-new" name="keywords" className="input" maxLength={1000} placeholder="sauna, steam, steam room" />
+          <label htmlFor="oa-new">Answer</label>
+          <textarea id="oa-new" name="answer" className="input textarea" maxLength={1000} placeholder="Yes, free for players. Open 7 AM to 9 PM." required />
+          <button className="btn" type="submit">Add question</button>
+        </form>
+      </section>
+      {blocked.length > 0 && (
+        <section className="app-card">
+          <h3>Blocked from messaging</h3>
+          <ul className="plain-list">
+            {blocked.map((b) => (
+              <li key={b.user_id} className="inline-form">
+                <span style={{ marginRight: "auto" }}>{b.name}{b.reason ? <span className="hint"> · {b.reason}</span> : null} <span className="hint">· {when(b.created_at)}</span></span>
+                <form action={unblockInquirySender}><input type="hidden" name="venue_id" value={venueId} /><input type="hidden" name="user_id" value={b.user_id} /><button className="btn btn-xs btn-outline" type="submit">Unblock</button></form>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </>

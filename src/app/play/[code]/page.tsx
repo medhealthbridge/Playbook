@@ -131,7 +131,7 @@ export default async function PlayPage({ params, searchParams }: { params: Promi
   return (
     <main id="main" className="app-shell">
       {s.status === "live" && me && <AutoRefresh seconds={10} />}
-      <PortalHeader eyebrow={`${venue?.name ?? ""} · ${venue?.place ?? ""}`} title={s.title} />
+      <PortalHeader eyebrow={`${venue?.name ?? ""} · ${venue?.place ?? ""}`} title={s.title} actions={venue ? <Link href={`/venues/${venue.slug}#ask`} className="btn btn-xs btn-outline">Ask the venue</Link> : undefined} />
       <div className="app-body">
         <div className="container app-stack" style={{ maxWidth: 640 }}>
           <Flash ok={paidNote ?? sp.ok} error={sp.error} />

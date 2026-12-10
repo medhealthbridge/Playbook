@@ -14,6 +14,8 @@ export default function PrivacyPage() {
           <p>Account details (name, email, password stored as a secure hash), bookings, open-play sign-ups, game results and your level per sport, payments you make to venues (amount and method, never card or wallet details), venue business details, the date you agreed to these terms, and technical data needed to keep the service secure.</p>
           <h2>How we use it</h2>
           <p>To run bookings, let venues manage their schedule, send service emails, prevent fraud, and meet legal obligations. Venues receive the booking details they need to serve you, and can see the level and win and loss record of players who book or play with them. On a venue&apos;s open-play queue screen, players appear by first name and last initial only.</p>
+          <h2>Questions and messages to venues</h2>
+          <p>Questions you type into a venue&apos;s <strong>Ask</strong> box are answered automatically from that venue&apos;s published answers. We keep the question text for 90 days so the venue can see which questions it hasn&apos;t answered yet; the venue sees the question, not who asked it. To limit abuse we store a one-way hash of your internet address with it, never the address itself. Messages you send to a venue are seen by that venue&apos;s team and kept with your account; payment receipt screenshots are deleted after 60 days.</p>
           <h2>Recordings</h2>
           <p>Game recordings exist only at venues that record and are shared only with authorised participants of the booking.</p>
           <h2>Your rights</h2>

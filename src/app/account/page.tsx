@@ -8,6 +8,7 @@ import { SPORTS } from "@/content/sports";
 import { LEVEL_LABEL } from "@/lib/openplay/rating";
 import { skillsFor } from "@/lib/server/skills";
 import { setMyLevel } from "./actions";
+import { unreadForPlayer } from "@/lib/server/chat";
 
 export const metadata: Metadata = { title: "Your account — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       [user.id],
     ),
   ]);
-  const skills = await skillsFor(user.id);
+  const [skills, unread] = await Promise.all([skillsFor(user.id), unreadForPlayer(user.id)]);
   const [feed, replies] = await Promise.all([
     q<{ id: string; title: string; body: string; created_at: string; venue: string; slug: string }>(
       `SELECT a.id, a.title, a.body, a.created_at, v.name AS venue, v.slug FROM venue_announcement a JOIN venue_follower f ON f.venue_id=a.venue_id AND f.user_id=$1
@@ -48,6 +49,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         title={`Hi, ${user.name.split(" ")[0]}`}
         actions={
           <>
+            <Link href="/messages" className="btn btn-xs btn-outline">{unread ? `Messages (${unread})` : "Messages"}</Link>
             {admin && <Link href="/admin" className="btn btn-xs">Platform admin</Link>}
             <SignOutButton />
           </>

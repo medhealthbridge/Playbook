@@ -3729,3 +3729,27 @@ a.sport-card:hover {
 .friends-box > summary { cursor: pointer; font-weight: 600; }
 .friend-row { margin-top: 8px; }
 .text-bad { color: var(--danger); }
+
+/* ------------------------------------------------------------ Ask the venue + messages */
+.ask-log { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 10px; padding: 2px; }
+.ask-line { max-width: 92%; padding: 9px 12px; border-radius: 14px; line-height: 1.45; }
+.ask-line p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-line p:last-child { margin-bottom: 0; }
+.ask-you { align-self: flex-end; background: var(--lime, #d7ff3f); color: #101713; border-bottom-right-radius: 4px; }
+.ask-bot { align-self: flex-start; background: color-mix(in srgb, currentColor 8%, transparent); border-bottom-left-radius: 4px; }
+.ask-bot .btn { margin-top: 6px; }
+.ask-chips { margin-bottom: 10px; }
+.ask-chips .btn { white-space: normal; text-align: left; min-height: 32px; }
+.ask-form { display: flex; gap: 8px; }
+.ask-form .input { flex: 1; min-width: 0; }
+.ask-send { margin-top: 10px; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; min-height: 24px; }
+.inbox li.unread > a { font-weight: 700; }
+.thread { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 88%; padding: 10px 14px; border-radius: 14px; }
+.msg p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-mine { align-self: flex-end; background: color-mix(in srgb, var(--lime, #d7ff3f) 35%, transparent); border-bottom-right-radius: 4px; }
+.msg-theirs { align-self: flex-start; background: color-mix(in srgb, currentColor 8%, transparent); border-bottom-left-radius: 4px; }
+.qa-item { padding: 12px 0; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.qa-item:first-of-type { border-top: 0; }
+.qa-choice { white-space: normal; text-align: left; }

@@ -13,6 +13,9 @@ answer, not on what the UI hides.
    (qa.js changes player2's password in its reset test, so run quality.js first or re-seed).
 4. Clean up QA data afterwards: `node tests/qa/cleanup.js --confirm-dev` (only `@playbook.test` users and their venues, dev database only).
    Also run `node tests/qa/location.js` (locations: provinces, cities, search; needs no seed).
+   Then `node tests/qa/model.js`, `node tests/qa/registration.js`, `node tests/qa/payments.js` (free play, groups, QR receipts,
+   statements, credit) and `node tests/qa/messages.js` ("Ask the venue": bot answers, quick answers, conversations, isolation,
+   blocking, limits). Re-seed before running a suite a second time: they assume fresh fixtures.
 
 `PLATFORM_ADMIN_EMAILS` must include `admin-test@playbook.test`: the seed checks that an unconfirmed
 form sign-up of a listed address does **not** become admin (T-AUTH-ADMIN-01), then promotes it directly.

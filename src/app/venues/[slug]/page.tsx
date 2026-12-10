@@ -12,6 +12,8 @@ import { upcomingPublicSessions } from "@/lib/server/openplay";
 import { holdBooking } from "../../bookings/actions";
 import { toggleFollow } from "../../messages/actions";
 import { q, q1 } from "@/lib/server/db";
+import { suggestedQuestions } from "@/lib/server/chat";
+import { AskVenue } from "@/components/portal/AskVenue";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +30,10 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   const venue = await getVenue(slug);
   if (!venue || venue.status !== "active") notFound();
-  const [resources, session, openPlay, news] = await Promise.all([
+  const [resources, session, openPlay, news, suggestions] = await Promise.all([
     venueResources(venue.id), getSession(), upcomingPublicSessions(venue.id),
     q<{ id: string; title: string; body: string; created_at: string }>("SELECT id, title, body, created_at FROM venue_announcement WHERE venue_id=$1 ORDER BY created_at DESC LIMIT 3", [venue.id]),
+    suggestedQuestions(venue.id),
   ]);
   const sportName = (id: string) => SPORTS.find((s) => s.id === id)?.name ?? id;
   const sports = [...new Set(resources.flatMap((r) => r.sports))];
@@ -109,6 +112,7 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
               {!session && <p className="hint">You&apos;ll sign in or create an account to hold the time.</p>}
             </section>
             <aside className="app-stack">
+              <AskVenue venueId={venue.id} venueName={venue.name} slug={slug} suggestions={suggestions} signedIn={!!session} />
               <section className="app-card">
                 <h3>Price</h3>
                 {court && <p><strong>{freeDay || court.hourly_rate_cents === 0 ? "Free" : peso(priceCents(court.hourly_rate_cents, dur))}</strong> for {formatDuration(dur)} on {court.name}{freeDay ? ` · free play day${freeDay.note ? `: ${freeDay.note}` : ""}` : ""}</p>}

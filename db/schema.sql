@@ -527,3 +527,72 @@ DO $$ BEGIN
     INSERT INTO platform_setting (key, value) VALUES ('migrated_billing_mode_at', 'true');
   END IF;
 END $$;
+
+-- ---------------------------------------------------------------- Ask the venue (Dec 2026)
+-- Quick answers: a row per catalog topic the owner answered (topic_key) or a question the owner added (topic_key NULL).
+-- Players see these answers, so nothing private goes here.
+CREATE TABLE IF NOT EXISTS venue_faq (
+  id          text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  venue_id    text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  topic_key   text,
+  question    text CHECK (question IS NULL OR length(question) BETWEEN 3 AND 200),
+  keywords    text[] NOT NULL DEFAULT '{}',
+  answer      text NOT NULL DEFAULT '' CHECK (length(answer) <= 1000),
+  enabled     boolean NOT NULL DEFAULT true,
+  updated_by  text REFERENCES "user"(id) ON DELETE SET NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CHECK (topic_key IS NOT NULL OR question IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS venue_faq_topic_idx ON venue_faq (venue_id, topic_key) WHERE topic_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS venue_faq_venue_idx ON venue_faq (venue_id);
+
+-- What players asked the bot. Feeds "questions the bot couldn't answer" and the shared rate limit. Kept 90 days.
+CREATE TABLE IF NOT EXISTS venue_ask (
+  id          bigserial PRIMARY KEY,
+  venue_id    text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  user_id     text REFERENCES "user"(id) ON DELETE SET NULL,
+  client_key  text NOT NULL,                 -- hash of the visitor's IP (no raw IP stored)
+  question    text NOT NULL CHECK (length(question) <= 300),
+  topic       text,                          -- matched topic key, 'custom:<faq id>', or NULL when unanswered
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS venue_ask_venue_idx ON venue_ask (venue_id, created_at);
+CREATE INDEX IF NOT EXISTS venue_ask_client_idx ON venue_ask (client_key, created_at);
+
+-- A player's conversation with a venue (not tied to a booking; booking threads stay in booking_message).
+CREATE TABLE IF NOT EXISTS venue_inquiry (
+  id              text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  venue_id        text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  user_id         text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  subject         text NOT NULL CHECK (length(subject) BETWEEN 1 AND 120),
+  status          text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'done')),
+  venue_unread    boolean NOT NULL DEFAULT true,
+  player_unread   boolean NOT NULL DEFAULT false,
+  last_message_at timestamptz NOT NULL DEFAULT now(),
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS venue_inquiry_venue_idx ON venue_inquiry (venue_id, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS venue_inquiry_user_idx ON venue_inquiry (user_id, last_message_at DESC);
+
+CREATE TABLE IF NOT EXISTS venue_inquiry_message (
+  id          bigserial PRIMARY KEY,
+  inquiry_id  text NOT NULL REFERENCES venue_inquiry(id) ON DELETE CASCADE,
+  author_id   text REFERENCES "user"(id) ON DELETE SET NULL,
+  side        text NOT NULL CHECK (side IN ('player', 'venue')),
+  body        text NOT NULL CHECK (length(body) BETWEEN 1 AND 1000),
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS venue_inquiry_message_idx ON venue_inquiry_message (inquiry_id, created_at);
+CREATE INDEX IF NOT EXISTS venue_inquiry_message_author_idx ON venue_inquiry_message (author_id, created_at);
+
+-- Players a venue stopped hearing from. They can still read answers and book; they cannot message this venue.
+CREATE TABLE IF NOT EXISTS venue_message_block (
+  venue_id    text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  user_id     text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  reason      text,
+  created_by  text REFERENCES "user"(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (venue_id, user_id)
+);
+-- Per-author rate limit on booking messages (same limit as venue conversations).
+CREATE INDEX IF NOT EXISTS booking_message_author_idx ON booking_message (author_id, created_at);

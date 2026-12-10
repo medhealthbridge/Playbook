@@ -8,4 +8,5 @@ next-env.d.ts
 __pycache__/
 !.env.example
 tests/qa/results.json
+/results.json
 tests/qa/seed.json

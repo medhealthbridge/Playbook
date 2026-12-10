@@ -128,3 +128,46 @@ submitted with a bad price ("abc") was refused with "Enter an hourly rate for �
 field kept its value (name, province, city, address, description, business name, court, rate, ticked agreements), the cursor was on the rate
 field, no page errors. Production still has one venue (Test Pickle Club): the check created nothing.
 Rollback: redeploy the previous deployment; nothing in the database depends on this change.
+
+## 2026-12-10 — payments batch: free play, open-play groups and check-in pass, QR receipts, monthly statements, pay-first credit (T3)
+
+Candidate: 6a09903 on `claude/intelligent-hypatia-31h4zi`. Environment: local production build against the Neon `dev` branch
+(migrated with `scripts/migrate.mjs`, run twice to prove it is idempotent), QA fixtures cleaned (`tests/qa/cleanup.js --confirm-dev`) and re-seeded.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types + unit (engine) | `npm run lint`, `npm test` | 0 errors, 1 known warning; 29/29 (adds free-means-no-cut and monthly period) | VERIFIED | evidence/2026-12-10-pay-lint-unit.log |
+| Seed | `node tests/qa/seed.js` | PASS | VERIFIED | evidence/2026-12-10-pay-seed.log |
+| Holds, webhooks, headers | `node tests/qa/quality.js` | 9/9 | VERIFIED | evidence/2026-12-10-pay-quality.log |
+| Auth, permissions, isolation, workflows | `node tests/qa/qa.js` | 38/38 | VERIFIED | evidence/2026-12-10-pay-qa.log, evidence/2026-12-10-pay-qa-results.json |
+| Business model | `node tests/qa/model.js` | 19/19 | VERIFIED | evidence/2026-12-10-pay-model.log |
+| Locations | `node tests/qa/location.js` | 11/11 | VERIFIED | evidence/2026-12-10-pay-location.log |
+| Registration form | `node tests/qa/registration.js` | 5/5 (T-REG-04/05 updated: ₱0 is now a valid rate) | VERIFIED | evidence/2026-12-10-pay-registration.log |
+| Payments (new, PAY-01..20) | `node tests/qa/payments.js` | 20/20 | VERIFIED | evidence/2026-12-10-pay-payments.log |
+| Re-run after the two review fixes below | fresh build, clean + seed, `quality.js`, `payments.js` | 9/9, 20/20 | VERIFIED | evidence/2026-12-10-pay-rerun-*.log |
+
+What PAY-01..20 cover: a free day and a ₱0 court confirm without payment and carry no cut; first-N-free open play hands out free
+slots in join order; a group of a leader plus friends joins, pays once and gets one pass (QR + 6-character code); staff check the whole
+group in by code; the pass page is staff-only; a player leaving/breaking/rejoining within a group; QR receipt upload stretches the hold,
+one pending receipt at a time, approve marks it paid, reject needs a reason and gives a 30-minute hold; a facilitator cannot approve;
+the receipt image is refused to strangers; monthly statements never bill a day twice; a late statement moves a venue to pay-first,
+holds are refused while it owes, an admin top-up pays the statement from credit and the same reference twice is refused.
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-10-1 | High | Two players joining the last open-play spot at the same moment could both get in (capacity read without a lock). | Joining locks the session row and counts seats inside the lock; free slots are handed out in the same step. | PAY-03, PAY-04 |
+| F-2026-12-10-2 | High (found in self-review) | A venue's PayMongo webhook could mark an open-play player of another venue paid if given that player's id. | The webhook only accepts players in that venue's own sessions. | quality.js webhook checks |
+| F-2026-12-10-3 | Medium (found in self-review) | The receipt review card (Approve / Reject) showed to facilitators, who cannot approve. | Shown to owner and manager only; the action already refused staff. | PAY-12 |
+| F-2026-12-10-4 | Medium | Statements could bill the same booking twice when an admin ran a statement mid-week and the cron ran later. | Each billed booking / check-in now points at its statement (`invoice_id`); billing runs under a venue lock. | PAY-16, PAY-17 |
+| F-2026-12-10-5 | Low | The join form showed only 3 friend rows although a group can be 8. | All 7 friend rows shown. | PAY-04 |
+| F-2026-12-10-6 | Low (test only) | PAY-09 locator matched two forms; PAY-16 counted a statement made by qa.js. | Narrower locator; counts from the suite's own start time. | PAY-09, PAY-16 |
+
+The suites are not re-runnable without a fresh seed: a second run on the same data failed Q2 (the player already had 4 unpaid
+bookings) and PAY-18/19 (the venue still had credit from the first run, so booking was correctly allowed). Kept for reference
+in the scratchpad only; the clean re-run above is the result.
+
+Not verified: a real PayMongo top-up end to end (the platform webhook path is covered by quality.js signature checks, the credit
+logic by PAY-19 through the admin form); a phone camera scanning the QR (the QR encodes the same `/checkin/<token>` link the tests open);
+the 60-day receipt image purge (cron, date-based).

@@ -1,0 +1,22 @@
+PASS PAY-01 Free day: a booking on that day is ₱0, confirms without payment, and carries no Playbook cut :: {"price":0,"status":"confirmed","price_cents":0,"paid_cents":0,"payment_status":"paid","pay_method":"free","platform_fee_cents":0,"long_hold":null,"short_hold":
+PASS PAY-02 A court with a ₱0 rate is free to book and carries no cut; a priced court the same day is not free :: free court {"price":0,"fee":0,"status":"confirmed"}; priced court price=50000
+PASS PAY-03 Group join: one account registers two friends; the first 2 players are free, the third pays; one check-in pass for the group :: joined fees=0,0,25000 code=LDMQG7 pass-svg=1
+PASS PAY-04 A group bigger than the spots left is refused whole (nothing saved); a smaller one fits :: big: "Only 4 spots left in this session." rows=0; small rows=2
+PASS PAY-05 Race: three players grab the last spot at the same moment; exactly one gets it, never over the limit :: active=7/7, racers in=1
+PASS PAY-06 The pass page is for venue staff only: another player and another venue's owner get 404 :: player 404, other owner 404, facilitator 200 rows=3
+PASS PAY-07 Facilitator checks in the whole group from the pass: short cash refused; full cash puts all 3 in the queue; cut only on the paying player :: short refused=true; statuses=waiting,waiting,waiting cuts=0,0,3000 methods=cash,free,free
+PASS PAY-08 Facilitator types the 6-letter code on the console and lands on that group's pass :: /checkin/F0AV_tiqOvRlw8e_mxrVlwxg
+PASS PAY-09 The leader puts a friend on a break; another player replaying the same button cannot move that friend :: after leader: resting; after another player's replay of "Back in": resting
+PASS PAY-10 Manager uploads the venue QR (re-encoded as PNG) and turns QR payments on; the QR is served publicly while on :: enabled=true stored=2351B public=200 image/png
+PASS PAY-11 A fake image (text renamed .png) is refused; a real receipt is accepted, the hold is stretched, and EXIF is stripped :: fake: "Upload a JPG, PNG or WebP image."; real: pending 50000 exif=false; hold>60min=true
+PASS PAY-12 Receipt screenshot is private: uploader and venue owner see it; another player and a signed-out visitor get 404 :: uploader,owner,other player,anonymous = 200,200,404,404
+PASS PAY-13 A facilitator cannot approve a receipt (even by replaying the form); the manager approves and the booking is confirmed by QR with the normal cut :: after facilitator replay: pending; booking confirmed qr paid=50000 price=50000 cut=10000
+PASS PAY-14 Rejecting a receipt needs a reason; the player sees it and gets 30 more minutes to pay another way :: no reason refused=true; rejected "Amount does not match"; booking held short hold=true; shown=1
+PASS PAY-15 Open play by QR: the group leader uploads one receipt for the group; on approval every friend who owed is paid by QR :: Ben Pay:qr:25000,Ben Fa:qr:25000; pass page badges=2
+PASS PAY-16 Admin switches statements to monthly; running it twice for this month bills each check-in once; every billed row points at its statement :: period=monthly; statements=1 total=13000 billed=13000 marked=13000; 2nd run: "Period 2026-12-01 to 2026-12-31: 0 statement(s) cr"
+PASS PAY-17 Daily job: refuses without the cron secret; with it, catches up every closed month and stops before the current one :: no secret 401; with secret 200 {"today":"2026-12-10","created":0,"period":"monthly","prepaid":0,"receiptsCleared":0,"asksCleared":0}; billed_through=2026-11-30 
+PASS PAY-18 A late statement moves the venue to pay-first (setting = 1); while it owes, new holds are refused :: mode=prepaid (Automatic: 1 late statement); bookings 6→6
+PASS PAY-19 Admin records a GCash top-up: the open statement is paid from credit, bookings resume; the same reference twice is refused :: open before=₱130; topped ₱2130; open now=0; balance=₱2000; second add: refused; hold after=true
+PASS PAY-20 Owner sees the pay-first balance on Statements; admin moves the venue back to standard :: owner sees credit card=1; mode now standard
+
+20/20 payments checks passed.

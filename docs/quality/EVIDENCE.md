@@ -214,3 +214,52 @@ its visible text. Both need a header design decision.
 Not verified: emails (dev logs them, nothing is sent); the visitor rate limit behind Vercel uses `x-real-ip` (set by Vercel), locally all
 visitors share one key; screen-reader walkthrough of the chat (automated checks only); the booking-message limit and admin-view audit
 have no automated test.
+
+## 2026-12-10 — tournaments: named brackets, visual knockout and round robin, public live page (T3)
+
+Candidate: 59d52d1. Environment: local production build against the Neon `dev` branch (migrated: tables `tournament`,
+`tournament_bracket`, `tournament_entry`, `tournament_match`), QA fixtures cleaned and re-seeded before each suite.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types + unit | `npm run lint`, `npm test` | 0 errors (1 known warning); engine 29/29, chat 11/11, tournament 14/14 | VERIFIED | — |
+| Tournament browser suite | `node tests/qa/tournament.js` | 12/12 (first run 3/12, then 9/12; all failures were test bugs, listed below) | VERIFIED | evidence/2026-12-10-tournament-regress-tournament.log |
+| Regression, clean seed each | quality, qa, messages, payments | 9/9, 38/38, 17/17, 20/20 | VERIFIED | evidence/2026-12-10-tournament-regress-*.log |
+| Accessibility (axe, WCAG 2.x A/AA), 3 screens, light + dark | scratchpad axe script | 1 new issue (faded "Bye" text too faint) fixed; what's left is only the shared site header (already open) | FAILED (site header only) | console output, not saved |
+| Visual | screenshots at desktop and phone width, light and dark | Bracket lines line up; on a phone the bracket scrolls sideways inside its card, with no sideways scroll for the page | VERIFIED | evidence/2026-12-10-tournament-*.png |
+
+What TRN-01..12 cover:
+- A tournament starts as a draft, and its public link gives 404 until it is published.
+- Brackets get default names ("Bracket A", "Bracket B") and a level. A duplicate name is refused, case-insensitively.
+- Six teams make an 8-slot knockout with two byes; seeds 1 and 2 go straight to the semifinals.
+- Rounds are labelled Quarterfinals / Semifinals / Final.
+- Staff can enter scores; the winner moves on.
+- Refused: a tied knockout score; a letter in a score (blocked in the browser, and refused by the server when the request is replayed).
+- Correcting a score moves the new winner on. The earlier score locks once the next match has a score.
+- Champion banner.
+- Round robin: 6 matches, standings, draws allowed.
+- Entries lock once matches exist (a replayed save is refused). Reset needs the confirm box.
+- Refused, and nothing changes: staff creating a bracket; another venue's owner, with or without a tampered venue id; a signed-out visitor.
+- Public page:
+  - names shortened to first name and last initial
+  - no forms
+  - noindex
+  - no horizontal scroll at phone width
+- The venue page lists published tournaments. Hiding one returns 404 again.
+- Deleting needs the confirm box. Deleting removes everything, and the link then returns 404.
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-10-12 | Low | The public page title sat under the fixed site header. | Top padding of the header height. | screenshot |
+| F-2026-12-10-13 | Low (a11y) | Bracket title parts had no spaces between them ("Bracket AIntermediate" for screen readers). | Spaces added. | TRN-02 |
+| F-2026-12-10-14 | Low (a11y) | The faded "Bye" box made its text fall below 4.5:1 contrast. | Dashed border only, no fade. | axe re-run |
+| F-2026-12-10-15 | Low | On a phone the bracket columns were about 180 px wide, so names wrapped badly. | Each round 74vw wide, plus a "swipe" hint. | screenshot |
+
+Test bugs fixed along the way (not app bugs):
+- A wait ended early when the address already had `?ok=`.
+- A form was read after a client-side navigation, where React leaves out the hidden action id. This caused the 500 "Failed to find Server Action".
+- Headings are uppercased by CSS, so exact text matches missed.
+
+Not verified: printing a bracket (print CSS added but not checked), and brackets above 16 entries in a browser (unit tests cover up to 64).

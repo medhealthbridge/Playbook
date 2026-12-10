@@ -1,0 +1,22 @@
+(node:8307) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS MSG-01 Signed out, a visitor asks in Tagalog and gets the price from the venue’s own court rates :: answer="Answer: Pickleball: ₱500 per hour. You'll see the exact price before you book." logged={"topic":"prices","user_id":null}
+PASS MSG-02 Tapping a suggested question answers it (opening hours), and works at phone width :: answer="Answer: We're open daily, 7 AM to 10 PM." horizontalScroll=false
+PASS MSG-03 Unanswered until the owner answers: owner taps a ready answer for parking, then the bot gives it; switching it off stops it :: before="Answer: I'm not sure about that one. Wa" after="Answer: Free parking for players." off="Answer: I'm not sure about that one. Wa"
+PASS MSG-04 Owner adds their own question with keywords; the bot answers it; edits show up; removing it stops it :: a1="Answer: Yes, free for players." a2="Answer: Yes, open 7 AM to 9 PM." a3="Answer: I'm not sure about th" kw=sauna,steam room
+PASS MSG-05 Unanswered question: signed out sees "Sign in to send"; a signed-in player sends it and a conversation opens for the venue :: signIn=1 prefilled=true inquiry={"status":"open","venue_unread":true,"subject":"Can I bring my drone to film our game?","n":1} tabCount=2 listed=1
+PASS MSG-06 Owner replies and saves it as a quick answer: the player sees the reply (unread badge), and the bot now answers that question :: after reply={"status":"answered","player_unread":true,"venue_unread":false} badge=1 shown=1 readAfterOpen=true bot="Answer: Drones are fine outside playing hour
+PASS MSG-07 Isolation: another player and another venue’s owner get "not found" for the conversation; signed out goes to sign-in :: otherPlayer=404 otherOwner=404 unknownId=404 signedOut→login=true listedAtB=0
+PASS MSG-08 Facilitator reads the conversation but has no reply form, and a replayed reply from them is refused :: reads=2 replyForm=0 replay=303 inserted=0
+PASS MSG-09 Cross-venue: Bravo’s owner replaying Quick answers and reply actions against Alpha changes nothing :: alpha parking="Free parking for players." bravoReplyInserted=0
+PASS MSG-10 A player replaying the owner’s Quick answers form is refused :: replay=303 /venue?denied=1 saved=0
+PASS MSG-11 Block: the player can’t reply or start a new conversation with this venue (the bot still answers); unblock restores it :: replyFormHidden=true replayInserted=0 botStillAnswers=true newConversationRefused=true afterUnblock=true
+PASS MSG-12 Bot limit: after 20 questions in 10 minutes from one account, the next is refused with a friendly message :: limited="Answer: That's a lot of questions at once. Please wait a fe" afterReset="Answer: Pickleball: ₱500 per hour. You'"
+PASS MSG-13 Conversation limit: a 6th new conversation with one venue in a day is refused; nothing is created :: url=error=You've started a lot of conversations today. Please co conversations=5
+PASS MSG-14 Text safety: HTML shows as text (no element created), control characters are stripped, and long messages are cut to 1000 :: literal=1 imgElements=0 scriptRan=false storedLen=1000 start="ctrlchars yy"
+PASS MSG-15 Venue staff can’t open a conversation with their own venue; a suspended venue’s bot logs nothing :: staff=error=You're on this venue's team, so there's no o suspended="Answer: This venue isn't taking questions right now." logged=0
+PASS MSG-16 Owner sees "Questions the bot couldn’t answer" with counts, and Done moves a conversation out of Active :: unansweredListed=1 inActive=0 inDone=1
+PASS MSG-17 Cron deletes bot questions older than 90 days and keeps recent ones :: cron=200 kept=[{"question":"recent question"}] withoutSecret=401
+  (audit entries for inquiry actions this run: 2)
+
+17/17 messages checks passed.

@@ -21,7 +21,7 @@ export function PortalHeader({ eyebrow, title, actions, tabs, active }: {
         {tabs && (
           <nav className="role-switch" aria-label="Sections">
             {tabs.map((t) => (
-              <Link key={t.key} href={t.href} role="tab" aria-selected={active === t.key} aria-current={active === t.key ? "page" : undefined}>
+              <Link key={t.key} href={t.href} aria-current={active === t.key ? "page" : undefined}>
                 {t.label}
               </Link>
             ))}

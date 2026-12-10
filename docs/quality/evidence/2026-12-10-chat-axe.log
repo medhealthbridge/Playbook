@@ -1,0 +1,16 @@
+(node:8513) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+light venue page + chat (answer, unanswered, send form): 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+light player inbox: 2 violations [{"id":"color-contrast","impact":"serious","n":7,"sample":".wm > span:nth-child(1)"},{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+light conversation (player): 2 violations [{"id":"color-contrast","impact":"serious","n":7,"sample":"span[aria-hidden=\"true\"]:nth-child(1)"},{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+light conversation (owner): 2 violations [{"id":"color-contrast","impact":"serious","n":6,"sample":"a[href$=\"/#sports\"]"},{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+light dashboard Messages tab: 2 violations [{"id":"color-contrast","impact":"serious","n":6,"sample":"a[href$=\"/#sports\"]"},{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+light dashboard Quick answers tab: 2 violations [{"id":"color-contrast","impact":"serious","n":7,"sample":"span[aria-hidden=\"true\"]:nth-child(1)"},{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  venue page + chat (answer, unanswered, send form): 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  player inbox: 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  conversation (player): 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  conversation (owner): 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  dashboard Messages tab: 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+dark  dashboard Quick answers tab: 1 violations [{"id":"label-content-name-mismatch","impact":"serious","n":1,"sample":".wordmark"}]
+
+TOTAL violations: 17

@@ -96,7 +96,7 @@ const go = async (p, sel) => { await Promise.all([p.waitForNavigation({ timeout:
   });
   await check('T-P4', 'Front-desk staff cannot see staff, payments, billing or settings tabs (even by URL)', async () => {
     const p = S1.staffA.page; await p.goto(`${B}/venue/${A}`);
-    const tabs = (await p.locator('[role=tab]').allInnerTexts()).join(',');
+    const tabs = (await p.locator('.role-switch a').allInnerTexts()).join(',');
     const leaks = [];
     for (const t of ['settings', 'staff', 'payments', 'billing']) { await p.goto(`${B}/venue/${A}?tab=${t}`); if (await p.locator('#deposit_percent, input[name=email], #pk, :text("Owed to Playbook this week")').count()) leaks.push(t); }
     return [!/STAFF|PAYMENTS|BILLING|SETTINGS/i.test(tabs) && leaks.length === 0, `tabs=${tabs} leaks=${leaks.join(',') || 'none'}`];

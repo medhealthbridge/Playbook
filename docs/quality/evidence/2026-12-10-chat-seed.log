@@ -1,7 +1,7 @@
-(node:2396) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:5112) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS T-AUTH-ADMIN-01: unconfirmed form sign-up of a listed admin email got role "user"
-{"venueA":"18501d50-09d4-4bbc-a2fd-06bc3921d604","venueB":"ebcadab0-52f6-4f2a-b575-2e426f294bca","bookingId":"e7d95026-d847-499a-bd51-c65ee65a40ac","sessionId":"510e425f-f2d3-4c9d-93e1-f5043959c290","courtsA":2,"courtsB":1}
+{"venueA":"ae5160be-74f9-4db0-b933-81549bd81931","venueB":"6634599f-49b5-497c-bd13-65daa2c06698","bookingId":"5dbb5d42-e501-4e67-a30c-f447c4b84b40","sessionId":"edc6a961-5e5d-4102-9a64-d4a54d758ccd","courtsA":2,"courtsB":1}
 ┌─────────┬─────────────────────────────┬─────────┬────────────────────────┐
 │ (index) │ email                       │ role    │ venues                 │
 ├─────────┼─────────────────────────────┼─────────┼────────────────────────┤

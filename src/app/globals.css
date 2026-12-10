@@ -2329,7 +2329,7 @@ html[data-motion="reduced"] .dialog[open] {
   margin-top: 18px;
   flex-wrap: wrap;
 }
-.role-switch [role="tab"] {
+.role-switch a {
   min-height: 48px;
   padding: 0 18px;
   border: 0;
@@ -2343,7 +2343,7 @@ html[data-motion="reduced"] .dialog[open] {
   text-transform: uppercase;
   cursor: pointer;
 }
-.role-switch [role="tab"][aria-selected="true"] {
+.role-switch a[aria-current="page"] {
   background: var(--day);
   color: var(--night);
 }
@@ -3748,6 +3748,7 @@ a.sport-card:hover {
 .thread { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .msg { max-width: 88%; padding: 10px 14px; border-radius: 14px; }
 .msg p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-mine .hint { color: inherit !important; }
 .msg-mine { align-self: flex-end; background: color-mix(in srgb, var(--lime, #d7ff3f) 35%, transparent); border-bottom-right-radius: 4px; }
 .msg-theirs { align-self: flex-start; background: color-mix(in srgb, currentColor 8%, transparent); border-bottom-left-radius: 4px; }
 .qa-item { padding: 12px 0; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }

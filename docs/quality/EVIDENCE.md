@@ -171,3 +171,46 @@ in the scratchpad only; the clean re-run above is the result.
 Not verified: a real PayMongo top-up end to end (the platform webhook path is covered by quality.js signature checks, the credit
 logic by PAY-19 through the admin form); a phone camera scanning the QR (the QR encodes the same `/checkin/<token>` link the tests open);
 the 60-day receipt image purge (cron, date-based).
+
+## 2026-12-10 — "Ask the venue": chat bot, quick answers, conversations, venue inbox (T3)
+
+Candidate: fb68880 plus the follow-up commit with these notes (booking-message limit, admin-view audit, privacy text, tab roles,
+bubble contrast). Environment: local production build against the Neon `dev` branch (migrated), QA fixtures cleaned and re-seeded.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types + unit | `npm run lint`, `tsc --noEmit`, `npm test` | 0 errors (1 known warning); engine 29/29; chat 11/11 (28 real English/Tagalog/Taglish phrasings land on the expected topic) | VERIFIED | evidence/2026-12-10-chat-lint-unit.log |
+| Full regression, clean seed | seed, quality, qa, model, location, registration, payments, messages | 9/9, 38/38, 19/19, 11/11, 5/5, 20/20, 17/17 | VERIFIED | evidence/2026-12-10-chat-*.log |
+| Re-run after the last fixes | fresh build, clean + seed, quality, qa, messages | 9/9, 38/38, 17/17 | VERIFIED | evidence/2026-12-10-chat-final-*.log |
+| Accessibility (axe, WCAG 2.x A/AA rules), 6 new screens, light + dark | scratchpad axe script | Before fixes 23; after 17, all in the shared site header (see open findings) | FAILED (site header, not new screens) | evidence/2026-12-10-chat-axe-before-fixes.log, evidence/2026-12-10-chat-axe.log |
+
+What MSG-01..17 cover: signed-out Tagalog price question answered from the venue's own rates; suggested question at phone width with
+no horizontal scroll; owner taps a ready answer and the bot uses it, switching it off stops it; owner's own question with keywords,
+edit, remove; unanswered question → sign-in prompt for visitors, send to venue for players, venue inbox count; owner reply saved as a
+quick answer, player unread badge, the bot then answers it; another player / another venue's owner / unknown id all get 404, signed
+out goes to sign-in; facilitator reads but cannot reply (replayed reply refused); cross-venue replays of Quick answers and reply change
+nothing; player replay of Quick answers refused; block stops replies and new conversations (bot still answers), unblock restores;
+bot limit (20 per 10 min); conversation limit (5 per venue per day); HTML shown as text, control/bidi characters stripped, 1000-character
+cap; staff can't message their own venue; a suspended venue's bot refuses and logs nothing (tampered venue id); unanswered questions
+listed with counts; Done moves a conversation out of Active; cron deletes bot questions older than 90 days and refuses without the secret.
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-10-7 | Medium (own code, found in review) | `viewerOf` was exported from a "use server" file, so it was a public endpoint: anyone could ask whether any user is on any venue's team. | Moved to the server-only chat module; not callable from the browser. | code review; MSG-07..10 |
+| F-2026-12-10-8 | Medium | Saving a quick answer redirected to `…#q-parking&ok=Saved`: the message landed in the anchor, so the owner never saw "Saved". | Flash message goes in the query, before the anchor. Only these new actions used anchors (checked). | MSG-03, MSG-04 |
+| F-2026-12-10-9 | Medium | Keywords taken from a reply were too general ("bring", "game"): after one saved answer, every "Can I bring…?" got the drone answer. | Words found in most questions are skipped; a unit test pins it. | chat unit test, MSG-11, MSG-13 |
+| F-2026-12-10-10 | Medium (bot quality) | "Bukas ba kayo sa Pasko?" was answered with opening hours; "is open play beginner friendly" with the open-play schedule. | Strong keywords (`!pasko`, `!beginner`…) settle the topic. | chat unit test (28 phrasings) |
+| F-2026-12-10-11 | Low (pre-existing) | Booking messages had no rate limit (one account could flood a venue's inbox and email). | Same limit as conversations: 30 per hour per account; index added. | qa.js 38/38 (booking messages still work); limit itself not exercised |
+| F-2026-12-10-12 | Low | A platform admin reading another venue's conversation was not logged. | Audited (`inquiry.admin_view`, `inquiry.admin_reply`). | not exercised |
+| F-2026-12-10-13 | Serious (a11y) | Dashboard section links used `role="tab"` with no tab list (screen readers announce broken tabs); own-message timestamps 2.75:1 in dark mode. | Links use `aria-current`; timestamps take the bubble's text colour. | axe re-run: both gone |
+| F-2026-12-10-14 | Low (test only) | model.js M14 timed out once in the first full run (then M18 failed as a consequence); the step passed by hand and 19/19 on the clean re-run. | None (intermittent; kept as evidence). | evidence/2026-12-10-chat-model-FAILED-first-run.log |
+
+Open findings (pre-existing, site header on every page, not part of this change): the header's links and Sign in fall to 1.5–3.3:1
+contrast in light mode on short pages (see-through header over a light page); the PLAYBOOK logo link's accessible name doesn't contain
+its visible text. Both need a header design decision.
+
+Not verified: emails (dev logs them, nothing is sent); the visitor rate limit behind Vercel uses `x-real-ip` (set by Vercel), locally all
+visitors share one key; screen-reader walkthrough of the chat (automated checks only); the booking-message limit and admin-view audit
+have no automated test.

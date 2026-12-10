@@ -1,0 +1,69 @@
+(node:2296) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> playbook@0.1.0 lint
+> eslint src && tsc --noEmit
+
+(node:2311) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+/home/user/Playbook/src/components/landing/Cinematic.tsx
+  174:6  warning  React Hook useEffect has a missing dependency: 'syncRender'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 1 problem (0 errors, 1 warning)
+
+(node:2330) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+tsc ok
+(node:2349) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> playbook@0.1.0 test
+> node --experimental-strip-types --no-warnings tests/engine.test.ts && node --experimental-strip-types --no-warnings tests/chat.test.ts
+
+  ✓ slots respect hours, duration and increments
+  ✓ busy intervals block overlapping starts only
+  ✓ buffer keeps a gap around bookings
+  ✓ past and too-soon starts are hidden
+  ✓ durations
+  ✓ price, deposit and platform fee
+  ✓ refund: full before the free-cancel window, none after
+  ✓ cancel only future held/confirmed bookings
+  ✓ refs look like PB-XXXXXX without ambiguous characters
+
+9 engine checks passed.
+  ✓ valid test-mode signature passes
+  ✓ tampered body fails
+  ✓ live mode needs the li signature
+  ✓ old timestamps are rejected
+13 checks passed in total.
+  ✓ next group takes the four longest-waiting players
+  ✓ no group with fewer than four waiting
+  ✓ skill matching groups the head player's level
+  ✓ skill matching falls back to earliest others
+  ✓ teams spread arrival order
+  ✓ all-off sends everyone back
+  ✓ winners stay, losers queue
+  ✓ winners rotate off at the streak cap
+  ✓ public names hide surnames
+22 checks passed in total.
+  ✓ fixed cut is the same whatever the price
+  ✓ free carries no cut, whatever the rule
+  ✓ percent cut follows the price, with an optional minimum
+  ✓ weeks run Monday to Sunday
+  ✓ monthly periods run first to last day of the month
+  ✓ levels follow the rating
+  ✓ beating a stronger team moves the rating more than beating a weaker one
+29 checks passed in total.
+  ✓ normalize drops accents, case and punctuation
+  ✓ 28 real phrasings land on the expected topic
+  ✓ a phrase beats a single word (open play vs open)
+  ✓ whole words only: 'cr' (comfort room) does not match inside 'scratch'
+  ✓ nothing matches gibberish or an empty question
+  ✓ custom entries match on owner keywords, and catalog order wins ties
+  ✓ very long input is bounded and still matches
+  ✓ keywordsFrom keeps the meaningful words of a question
+  ✓ keywordsFrom skips words that are in almost every question (bring, game, court…)
+  ✓ parseKeywords splits, normalizes, de-duplicates and bounds
+  ✓ every catalog topic has a question, keywords, and either an auto answer or ready answers
+11 chat checks passed.

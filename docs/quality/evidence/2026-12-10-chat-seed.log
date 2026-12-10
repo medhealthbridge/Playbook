@@ -1,0 +1,16 @@
+(node:2396) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS T-AUTH-ADMIN-01: unconfirmed form sign-up of a listed admin email got role "user"
+{"venueA":"18501d50-09d4-4bbc-a2fd-06bc3921d604","venueB":"ebcadab0-52f6-4f2a-b575-2e426f294bca","bookingId":"e7d95026-d847-499a-bd51-c65ee65a40ac","sessionId":"510e425f-f2d3-4c9d-93e1-f5043959c290","courtsA":2,"courtsB":1}
+┌─────────┬─────────────────────────────┬─────────┬────────────────────────┐
+│ (index) │ email                       │ role    │ venues                 │
+├─────────┼─────────────────────────────┼─────────┼────────────────────────┤
+│ 0       │ 'admin-test@playbook.test'  │ 'admin' │ null                   │
+│ 1       │ 'banme-qa@playbook.test'    │ 'user'  │ null                   │
+│ 2       │ 'managera-qa@playbook.test' │ 'user'  │ 'Alpha Pickle:manager' │
+│ 3       │ 'ownera-qa@playbook.test'   │ 'user'  │ 'Alpha Pickle:owner'   │
+│ 4       │ 'ownerb-qa@playbook.test'   │ 'user'  │ 'Bravo Pickle:owner'   │
+│ 5       │ 'player1-qa@playbook.test'  │ 'user'  │ null                   │
+│ 6       │ 'player2-qa@playbook.test'  │ 'user'  │ null                   │
+│ 7       │ 'staffa-qa@playbook.test'   │ 'user'  │ 'Alpha Pickle:staff'   │
+└─────────┴─────────────────────────────┴─────────┴────────────────────────┘

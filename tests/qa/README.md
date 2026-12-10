@@ -15,7 +15,8 @@ answer, not on what the UI hides.
    Also run `node tests/qa/location.js` (locations: provinces, cities, search; needs no seed).
    Then `node tests/qa/model.js`, `node tests/qa/registration.js`, `node tests/qa/payments.js` (free play, groups, QR receipts,
    statements, credit) and `node tests/qa/messages.js` ("Ask the venue": bot answers, quick answers, conversations, isolation,
-   blocking, limits). Re-seed before running a suite a second time: they assume fresh fixtures.
+   blocking, limits) and `node tests/qa/tournament.js` (named brackets, knockout with byes, round robin, scores and
+   corrections, public bracket page, permissions). Re-seed before running a suite a second time: they assume fresh fixtures.
 
 `PLATFORM_ADMIN_EMAILS` must include `admin-test@playbook.test`: the seed checks that an unconfirmed
 form sign-up of a listed address does **not** become admin (T-AUTH-ADMIN-01), then promotes it directly.

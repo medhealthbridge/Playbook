@@ -26,6 +26,8 @@ import { deleteAnnouncement, deleteOwnQuestion, postAnnouncement, saveOwnQuestio
 import { FAQ_GROUPS, FAQ_TOPICS } from "@/content/venue-faq";
 import { askStats, autoAnswer, blockedSenders, bookingThreadsWaiting, unansweredQuestions, unreadForVenue, venueFaqs, venueInbox } from "@/lib/server/chat";
 import { QuickAnswerField } from "@/components/portal/QuickAnswerField";
+import { venueTournaments } from "@/lib/server/tournament";
+import { newTournament } from "../../tournament/actions";
 
 export const metadata: Metadata = { title: "Venue dashboard — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -48,7 +50,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
     [id],
   );
   if (!venue) notFound();
-  const tab = ["overview", "calendar", "recurring", "openplay", "players", "messages", "answers", "announcements", "courts", "staff", "payments", "billing", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
+  const tab = ["overview", "calendar", "recurring", "openplay", "tournaments", "players", "messages", "answers", "announcements", "courts", "staff", "payments", "billing", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const canManage = role === "owner" || role === "manager";
   const unread = await unreadForVenue(id);
   const pendingCount = canManage ? (await q1<{ n: number }>("SELECT count(*)::int AS n FROM payment_receipt WHERE venue_id=$1 AND status='pending'", [id]))!.n : 0;
@@ -57,6 +59,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
     { key: "calendar", label: "Calendar", href: `/venue/${id}?tab=calendar` },
     { key: "recurring", label: "Recurring", href: `/venue/${id}?tab=recurring` },
     { key: "openplay", label: "Open play", href: `/venue/${id}?tab=openplay` },
+    { key: "tournaments", label: "Tournaments", href: `/venue/${id}?tab=tournaments` },
     { key: "players", label: "Players", href: `/venue/${id}?tab=players` },
     { key: "messages", label: unread ? `Messages (${unread})` : "Messages", href: `/venue/${id}?tab=messages` },
     ...(canManage ? [{ key: "answers", label: "Quick answers", href: `/venue/${id}?tab=answers` }] : []),
@@ -85,6 +88,7 @@ export default async function VenueDashboard({ params, searchParams }: { params:
           {tab === "calendar" && <Calendar venueId={id} date={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : manilaToday()} canManage={canManage} />}
           {tab === "recurring" && <RecurringTab venueId={id} canManage={canManage} />}
           {tab === "openplay" && <OpenPlayTab venueId={id} canManage={canManage} />}
+          {tab === "tournaments" && <TournamentsTab venueId={id} canManage={canManage} sport="pickleball" />}
           {tab === "players" && <PlayersTab venueId={id} isOwner={role === "owner"} />}
           {tab === "messages" && <MessagesTab venueId={id} canManage={canManage} done={sp.view === "done"} />}
           {tab === "answers" && canManage && <QuickAnswersTab venueId={id} />}
@@ -828,6 +832,56 @@ async function OpenPlayTab({ venueId, canManage }: { venueId: string; canManage:
           </div>
           <label className="check"><input type="checkbox" name="skill_match" value="1" defaultChecked /> Match players by level (beginner, intermediate, expert) when possible</label>
           <button className="btn" type="submit">Create session</button>
+        </form>
+      )}
+    </>
+  );
+}
+
+async function TournamentsTab({ venueId, canManage, sport }: { venueId: string; canManage: boolean; sport: string }) {
+  const list = await venueTournaments(venueId);
+  const today = manilaToday();
+  const STATUS: Record<string, [string, string]> = { draft: ["Draft", "badge-warn"], published: ["Published", "badge-ok"], done: ["Finished", "badge-muted"] };
+  return (
+    <>
+      <section className="app-card">
+        <h2>Tournaments</h2>
+        <p className="hint">Run a tournament with named brackets — for example “Bracket A” for Intermediate and “Bracket B” for Beginners. Players follow the live bracket at a public link and QR code.</p>
+        {list.length === 0 ? <p className="hint">No tournaments yet.</p> : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th scope="col">Tournament</th><th scope="col">Date</th><th scope="col">Brackets</th><th scope="col">Entries</th><th scope="col">Status</th></tr></thead>
+              <tbody>
+                {list.map((t) => (
+                  <tr key={t.id}>
+                    <td><Link href={`/venue/${venueId}/tournament/${t.id}`}><strong>{t.name}</strong></Link>{t.status !== "draft" && <><br /><span className="hint">Public code {t.code}</span></>}</td>
+                    <td>{formatDate(t.date)}</td>
+                    <td>{t.brackets}</td>
+                    <td>{t.entries}</td>
+                    <td><span className={`badge ${STATUS[t.status][1]}`}>{STATUS[t.status][0]}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {canManage && (
+        <form action={newTournament} className="app-card form-grid" style={{ maxWidth: 760 }}>
+          <h3>New tournament</h3>
+          <input type="hidden" name="venue_id" value={venueId} />
+          <div className="field"><label htmlFor="tn-name">Name</label><input id="tn-name" name="name" className="input" maxLength={80} placeholder="December Pickleball Cup" required /></div>
+          <div className="field-row">
+            <div className="field"><label htmlFor="tn-date">Date</label><input id="tn-date" name="date" type="date" className="input" defaultValue={today} required /></div>
+            <div className="field"><label htmlFor="tn-sport">Sport</label>
+              <select id="tn-sport" name="sport" className="select" defaultValue={SPORTS.some((s) => s.id === sport) ? sport : "pickleball"}>{SPORTS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+            </div>
+            <div className="field"><label htmlFor="tn-size">Entries are</label>
+              <select id="tn-size" name="team_size" className="select" defaultValue="2"><option value="2">Doubles teams</option><option value="1">Single players</option></select>
+            </div>
+          </div>
+          <div className="field"><label htmlFor="tn-notes">Notes for players (optional)</label><textarea id="tn-notes" name="notes" className="input" rows={2} maxLength={1000} placeholder="Check-in 8:00 AM. Games to 11, win by 2." /></div>
+          <button className="btn" type="submit">Create tournament</button>
         </form>
       )}
     </>

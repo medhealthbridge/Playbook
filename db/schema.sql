@@ -596,3 +596,59 @@ CREATE TABLE IF NOT EXISTS venue_message_block (
 );
 -- Per-author rate limit on booking messages (same limit as venue conversations).
 CREATE INDEX IF NOT EXISTS booking_message_author_idx ON booking_message (author_id, created_at);
+
+-- ---------------------------------------------------------------- Tournaments
+-- A venue event with one or more named brackets ("Bracket A – Intermediate"). Entries are typed names
+-- (a player or a doubles team). Matches are generated from the entries; winners move on in a knockout.
+CREATE TABLE IF NOT EXISTS tournament (
+  id         text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  venue_id   text NOT NULL REFERENCES venue(id) ON DELETE CASCADE,
+  code       text NOT NULL UNIQUE,
+  name       text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  sport      text NOT NULL DEFAULT 'pickleball',
+  date       date NOT NULL,
+  team_size  int  NOT NULL DEFAULT 2 CHECK (team_size IN (1, 2)),
+  status     text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'done')),
+  notes      text CHECK (length(notes) <= 1000),
+  created_by text REFERENCES "user"(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tournament_venue_idx ON tournament (venue_id, date DESC);
+
+CREATE TABLE IF NOT EXISTS tournament_bracket (
+  id            text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  tournament_id text NOT NULL REFERENCES tournament(id) ON DELETE CASCADE,
+  name          text NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+  level         text NOT NULL DEFAULT 'open' CHECK (level IN ('open', 'beginner', 'intermediate', 'advanced')),
+  format        text NOT NULL DEFAULT 'single_elim' CHECK (format IN ('single_elim', 'round_robin')),
+  sort          int  NOT NULL DEFAULT 0,
+  generated_at  timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tournament_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS tournament_entry (
+  id         text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  bracket_id text NOT NULL REFERENCES tournament_bracket(id) ON DELETE CASCADE,
+  name       text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  seed       int  NOT NULL CHECK (seed BETWEEN 1 AND 64),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tournament_entry_bracket_idx ON tournament_entry (bracket_id, seed);
+
+CREATE TABLE IF NOT EXISTS tournament_match (
+  id         text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  bracket_id text NOT NULL REFERENCES tournament_bracket(id) ON DELETE CASCADE,
+  round      int  NOT NULL CHECK (round BETWEEN 1 AND 63),
+  slot       int  NOT NULL CHECK (slot >= 0),
+  entry_a    text REFERENCES tournament_entry(id) ON DELETE SET NULL,
+  entry_b    text REFERENCES tournament_entry(id) ON DELETE SET NULL,
+  bye        boolean NOT NULL DEFAULT false,
+  score_a    int CHECK (score_a BETWEEN 0 AND 99),
+  score_b    int CHECK (score_b BETWEEN 0 AND 99),
+  winner     text CHECK (winner IN ('a', 'b')),
+  court      text CHECK (length(court) <= 40),
+  updated_by text REFERENCES "user"(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (bracket_id, round, slot)
+);

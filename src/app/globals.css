@@ -3754,3 +3754,50 @@ a.sport-card:hover {
 .qa-item { padding: 12px 0; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 .qa-item:first-of-type { border-top: 0; }
 .qa-choice { white-space: normal; text-align: left; }
+
+/* ---------------------------------------------------------------- Tournament brackets */
+.bk-wrap { display: grid; gap: 14px; min-width: 0; }
+.bk-champ { margin: 0; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--lime-tint); border: 1px solid color-mix(in srgb, var(--lime-deep) 50%, transparent); }
+.bk { --gap: 28px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: var(--gap); overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; }
+.bk-round { display: flex; flex-direction: column; min-width: 0; scroll-snap-align: start; }
+.bk-round-name { margin: 0 0 8px; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.bk-col { flex: 1; display: flex; flex-direction: column; }
+.bk-pair { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 12px; padding: 6px 0; }
+/* The bracket line joining a pair to the next round. */
+.bk-pair:not(.bk-solo)::after { content: ""; position: absolute; right: calc(var(--gap) / -2); top: 25%; bottom: 25%; width: calc(var(--gap) / 2); border: 2px solid var(--line-light); border-left: 0; border-radius: 0 6px 6px 0; pointer-events: none; }
+.bk-round + .bk-round .bk-match::before { content: ""; position: absolute; left: calc(var(--gap) / -2 - 1px); top: 50%; width: calc(var(--gap) / 2); border-top: 2px solid var(--line-light); }
+.bk-pair:has(> .bk-match:only-child)::after { display: none; }
+.bk-match { position: relative; background: var(--paper); border: 1px solid var(--line-light); border-radius: var(--radius-sm); overflow: visible; display: grid; }
+.bk-match.bk-ready { border-color: color-mix(in srgb, var(--lime-deep) 70%, var(--line-light)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lime) 30%, transparent); }
+.bk-match.bk-bye { border-style: dashed; background: transparent; }
+.bk-match.bk-final { border-width: 2px; }
+.bk-team { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 6px; padding: 7px 10px; min-height: 36px; }
+.bk-team + .bk-team { border-top: 1px solid var(--line-light); }
+.bk-team.won { font-weight: 700; background: color-mix(in srgb, var(--lime) 22%, transparent); }
+.bk-team.lost .bk-name { color: var(--muted); }
+.bk-seed { font-size: 0.72rem; color: var(--muted); text-align: center; }
+.bk-name { overflow-wrap: anywhere; line-height: 1.25; }
+.bk-score { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 1.5em; text-align: right; }
+.bk-court { margin: 0; padding: 4px 10px; font-size: 0.75rem; color: var(--muted); border-top: 1px solid var(--line-light); }
+.bk-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line-light); background: var(--tint); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.bk-form .input { width: 3.6em; padding: 6px; text-align: center; }
+.bk-form .bk-court-in { width: 7em; text-align: left; }
+.bk-swipe { display: none; margin: 0; }
+.bk-rr-round { display: grid; gap: 8px; }
+.bk-rr-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.bk-level { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; vertical-align: middle; background: var(--tint); }
+.bk-level-beginner { background: var(--ok-bg); color: var(--ok-fg); }
+.bk-level-intermediate { background: var(--warn-bg); color: var(--warn-fg); }
+.bk-level-advanced { background: var(--bad-bg); color: var(--bad-fg); }
+.bk-format { margin-left: 8px; font-size: 0.8rem; }
+.bk-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.t-public { max-width: var(--max); margin: 0 auto; padding: calc(var(--nav-h) + 28px) var(--gutter) 48px; display: grid; gap: 18px; }
+.t-public h1 { margin: 0; }
+@media (max-width: 640px) {
+  .bk { grid-auto-columns: 74vw; }
+  .bk-swipe { display: block; }
+}
+@media print {
+  .bk { overflow: visible; grid-auto-columns: 1fr; }
+  .bk-form, .site-header, .no-print { display: none !important; }
+}

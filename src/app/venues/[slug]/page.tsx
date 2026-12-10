@@ -13,6 +13,7 @@ import { holdBooking } from "../../bookings/actions";
 import { toggleFollow } from "../../messages/actions";
 import { q, q1 } from "@/lib/server/db";
 import { suggestedQuestions } from "@/lib/server/chat";
+import { upcomingTournaments } from "@/lib/server/tournament";
 import { AskVenue } from "@/components/portal/AskVenue";
 
 export const dynamic = "force-dynamic";
@@ -30,10 +31,11 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   const venue = await getVenue(slug);
   if (!venue || venue.status !== "active") notFound();
-  const [resources, session, openPlay, news, suggestions] = await Promise.all([
+  const [resources, session, openPlay, news, suggestions, tournaments] = await Promise.all([
     venueResources(venue.id), getSession(), upcomingPublicSessions(venue.id),
     q<{ id: string; title: string; body: string; created_at: string }>("SELECT id, title, body, created_at FROM venue_announcement WHERE venue_id=$1 ORDER BY created_at DESC LIMIT 3", [venue.id]),
     suggestedQuestions(venue.id),
+    upcomingTournaments(venue.id),
   ]);
   const sportName = (id: string) => SPORTS.find((s) => s.id === id)?.name ?? id;
   const sports = [...new Set(resources.flatMap((r) => r.sports))];
@@ -113,6 +115,14 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
             </section>
             <aside className="app-stack">
               <AskVenue venueId={venue.id} venueName={venue.name} slug={slug} suggestions={suggestions} signedIn={!!session} />
+              {tournaments.length > 0 && (
+                <section className="app-card">
+                  <h3>Tournaments</h3>
+                  <ul className="plain-list">
+                    {tournaments.map((t) => <li key={t.code}><Link href={`/t/${t.code}`}>{t.name}</Link> <span className="hint">· {formatDate(t.date)}</span></li>)}
+                  </ul>
+                </section>
+              )}
               <section className="app-card">
                 <h3>Price</h3>
                 {court && <p><strong>{freeDay || court.hourly_rate_cents === 0 ? "Free" : peso(priceCents(court.hourly_rate_cents, dur))}</strong> for {formatDuration(dur)} on {court.name}{freeDay ? ` · free play day${freeDay.note ? `: ${freeDay.note}` : ""}` : ""}</p>}

@@ -16,6 +16,8 @@ export default function PrivacyPage() {
           <p>To run bookings, let venues manage their schedule, send service emails, prevent fraud, and meet legal obligations. Venues receive the booking details they need to serve you, and can see the level and win and loss record of players who book or play with them. On a venue&apos;s open-play queue screen, players appear by first name and last initial only.</p>
           <h2>Questions and messages to venues</h2>
           <p>Questions you type into a venue&apos;s <strong>Ask</strong> box are answered automatically from that venue&apos;s published answers. We keep the question text for 90 days so the venue can see which questions it hasn&apos;t answered yet; the venue sees the question, not who asked it. To limit abuse we store a one-way hash of your internet address with it, never the address itself. Messages you send to a venue are seen by that venue&apos;s team and kept with your account; payment receipt screenshots are deleted after 60 days.</p>
+          <h2>Tournaments</h2>
+          <p>When a venue runs a tournament, its staff type in the names of the players or teams. Once the venue publishes the brackets, anyone with the link can see them, with each name shortened to first name and last initial, and the scores. The page is not listed in search engines. Ask the venue to correct or remove your name; it is deleted when the venue deletes the tournament.</p>
           <h2>Recordings</h2>
           <p>Game recordings exist only at venues that record and are shared only with authorised participants of the booking.</p>
           <h2>Your rights</h2>

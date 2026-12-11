@@ -18,6 +18,8 @@ export default function PrivacyPage() {
           <p>Questions you type into a venue&apos;s <strong>Ask</strong> box are answered automatically from that venue&apos;s published answers. We keep the question text for 90 days so the venue can see which questions it hasn&apos;t answered yet; the venue sees the question, not who asked it. To limit abuse we store a one-way hash of your internet address with it, never the address itself. Messages you send to a venue are seen by that venue&apos;s team and kept with your account; payment receipt screenshots are deleted after 60 days.</p>
           <h2>Tournaments</h2>
           <p>When a venue runs a tournament, its staff type in the names of the players or teams. Once the venue publishes the brackets, anyone with the link can see them, with each name shortened to first name and last initial, and the scores. The page is not listed in search engines. Ask the venue to correct or remove your name; it is deleted when the venue deletes the tournament.</p>
+          <h2>Free courts</h2>
+          <p>To join a venue&apos;s free court you give only a name, a level and how long you&apos;ll stay; no account. Others in the line see your first name and last initial. To know which names are yours, your phone keeps a random cookie; we store only a scrambled form of it, plus a one-way hash of your internet address to stop floods. The whole list, with any scores, is deleted after midnight (Manila time).</p>
           <h2>Recordings</h2>
           <p>Game recordings exist only at venues that record and are shared only with authorised participants of the booking.</p>
           <h2>Your rights</h2>

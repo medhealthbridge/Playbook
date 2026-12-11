@@ -652,3 +652,17 @@ CREATE TABLE IF NOT EXISTS tournament_match (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (bracket_id, round, slot)
 );
+
+-- ---------------------------------------------------------------- Free court (self-serve, no sign-up)
+-- The owner marks a court as a free court. The first player to arrive starts today's queue and becomes its host
+-- (their phone shows the QR others scan). Players join with a name, level and how long they stay; nobody needs an
+-- account. The host role passes on when the host leaves. Everything is deleted after midnight (Manila).
+ALTER TABLE resource ADD COLUMN IF NOT EXISTS free_play boolean NOT NULL DEFAULT false;
+ALTER TABLE open_play_session ADD COLUMN IF NOT EXISTS self_serve boolean NOT NULL DEFAULT false;
+ALTER TABLE open_play_session ADD COLUMN IF NOT EXISTS host_player_id text REFERENCES open_play_player(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS open_play_one_free_court_per_day ON open_play_session (venue_id, date) WHERE self_serve;
+-- Who joined from which phone (a hash of a random cookie) and connection (a hash of the IP), and until when they stay.
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS device_key text;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS client_key text;
+ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS until_at timestamptz;
+CREATE INDEX IF NOT EXISTS open_play_player_device_idx ON open_play_player (session_id, device_key) WHERE device_key IS NOT NULL;

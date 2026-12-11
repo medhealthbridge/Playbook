@@ -38,9 +38,11 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
     upcomingTournaments(venue.id),
   ]);
   const sportName = (id: string) => SPORTS.find((s) => s.id === id)?.name ?? id;
-  const sports = [...new Set(resources.flatMap((r) => r.sports))];
+  const freeCourts = resources.filter((r) => r.free_play);
+  const bookable = resources.filter((r) => !r.free_play);
+  const sports = [...new Set(bookable.flatMap((r) => r.sports))];
   const sport = sports.includes(sp.sport ?? "") ? sp.sport! : sports[0];
-  const courts = resources.filter((r) => r.sports.includes(sport));
+  const courts = bookable.filter((r) => r.sports.includes(sport));
   const court = courts.find((r) => r.id === sp.court) ?? courts[0];
   const dates = bookingDates();
   const date = dates.includes(sp.date ?? "") ? sp.date! : dates[0];
@@ -115,6 +117,13 @@ export default async function VenuePage({ params, searchParams }: { params: Prom
             </section>
             <aside className="app-stack">
               <AskVenue venueId={venue.id} venueName={venue.name} slug={slug} suggestions={suggestions} signedIn={!!session} />
+              {freeCourts.length > 0 && (
+                <section className="app-card fc-me">
+                  <h3>Free court — just show up</h3>
+                  <p className="hint" style={{ margin: 0 }}>{freeCourts.map((c) => c.name).join(", ")}: no booking, no sign-up. Join the line with your name and level; the first one here starts it.</p>
+                  <Link className="btn" href={`/free/${slug}`}>Join the free court</Link>
+                </section>
+              )}
               {tournaments.length > 0 && (
                 <section className="app-card">
                   <h3>Tournaments</h3>

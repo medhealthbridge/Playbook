@@ -3801,3 +3801,21 @@ a.sport-card:hover {
   .bk { overflow: visible; grid-auto-columns: 1fr; }
   .bk-form, .site-header, .no-print { display: none !important; }
 }
+
+/* ---------------------------------------------------------------- Free court */
+.fc-me { border-color: color-mix(in srgb, var(--lime-deep) 60%, var(--line-light)); }
+.fc-status { margin: 0; font-size: 1.05rem; }
+.fc-host { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.fc-qr { width: 150px; flex: none; }
+.fc-courts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.fc-court { color: var(--charcoal); background: var(--paper); border: 1px solid var(--line-light); }
+.fc-court.on { border-color: var(--lime-deep); }
+.fc-court h3 { margin: 0 0 6px; }
+.fc-team { margin: 0; font-weight: 600; }
+.fc-done { display: grid; gap: 8px; margin-top: 10px; }
+.fc-score { display: flex; gap: 6px; align-items: center; border: 0; padding: 0; margin: 0; }
+.fc-score .input { width: 3.6em; text-align: center; padding: 6px; }
+.fc-list { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.fc-list li > span:first-child { margin-right: 8px; }
+.fc-list li { display: list-item; }
+.fc-list .chip-row { display: inline-flex; }

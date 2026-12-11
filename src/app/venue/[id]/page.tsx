@@ -28,6 +28,7 @@ import { askStats, autoAnswer, blockedSenders, bookingThreadsWaiting, unanswered
 import { QuickAnswerField } from "@/components/portal/QuickAnswerField";
 import { venueTournaments } from "@/lib/server/tournament";
 import { newTournament } from "../../tournament/actions";
+import { clearFree, toggleFreeCourt } from "../../free/actions";
 
 export const metadata: Metadata = { title: "Venue dashboard — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -149,13 +150,15 @@ async function Overview({ venue }: { venue: Venue }) {
 }
 
 async function Courts({ venueId, canManage }: { venueId: string; canManage: boolean }) {
-  const courts = await q<Court>("SELECT id, name, kind, sports, indoor, hourly_rate_cents, active FROM resource WHERE venue_id=$1 ORDER BY sort, created_at", [venueId]);
+  const courts = await q<Court & { free_play: boolean }>("SELECT id, name, kind, sports, indoor, hourly_rate_cents, active, free_play FROM resource WHERE venue_id=$1 ORDER BY sort, created_at", [venueId]);
+  const slug = (await q1<{ slug: string }>("SELECT slug FROM venue WHERE id=$1", [venueId]))?.slug;
+  const anyFree = courts.some((c) => c.free_play && c.active);
   return (
     <section className="app-card">
       <h2>Courts, tables and pitches</h2>
       <div className="table-wrap">
         <table className="data-table">
-          <thead><tr><th scope="col">Name</th><th scope="col">Sport</th><th scope="col">Type</th><th scope="col">Rate / hour</th>{canManage && <th scope="col">Edit</th>}</tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Sport</th><th scope="col">Type</th><th scope="col">Rate / hour</th><th scope="col">Free court</th>{canManage && <th scope="col">Edit</th>}</tr></thead>
           <tbody>
             {courts.map((c) => (
               <tr key={c.id}>
@@ -163,6 +166,17 @@ async function Courts({ venueId, canManage }: { venueId: string; canManage: bool
                 <td>{c.sports.map(sportName).join(", ")}</td>
                 <td>{c.kind} · {c.indoor ? "indoor" : "outdoor"}</td>
                 <td>{c.hourly_rate_cents > 0 ? peso(c.hourly_rate_cents) : <span className="badge badge-lime">Free</span>}</td>
+                <td>
+                  {c.free_play ? <span className="badge badge-ok">Free court · no booking</span> : <span className="hint">Bookable</span>}
+                  {canManage && (
+                    <form action={toggleFreeCourt} style={{ marginTop: 6 }}>
+                      <input type="hidden" name="venue_id" value={venueId} />
+                      <input type="hidden" name="resource_id" value={c.id} />
+                      <input type="hidden" name="on" value={c.free_play ? "0" : "1"} />
+                      <button className="btn btn-xs btn-outline" type="submit">{c.free_play ? "Make bookable" : "Make free court"}</button>
+                    </form>
+                  )}
+                </td>
                 {canManage && (
                   <td>
                     <form action={updateCourt} className="inline-form">
@@ -182,6 +196,19 @@ async function Courts({ venueId, canManage }: { venueId: string; canManage: bool
           </tbody>
         </table>
       </div>
+      {anyFree && (
+        <div className="form-section">
+          <h3>Free court</h3>
+          <p className="hint">Players run it themselves: the first to arrive opens <a href={`/free/${slug}`} target="_blank" rel="noreferrer">/free/{slug}</a> (also linked from your venue page) and becomes the host; others scan the host&apos;s QR. Names clear at midnight. Free courts can&apos;t be booked.</p>
+          {canManage && (
+            <form action={clearFree} className="chip-row" style={{ alignItems: "center" }}>
+              <input type="hidden" name="venue_id" value={venueId} />
+              <label className="check"><input type="checkbox" name="confirm" value="1" /> Remove everyone from today&apos;s free court queue</label>
+              <button className="btn btn-xs btn-ghost" type="submit">Clear the queue</button>
+            </form>
+          )}
+        </div>
+      )}
       {canManage && (
         <form action={addCourt} className="form-section">
           <h3>Add a court</h3>

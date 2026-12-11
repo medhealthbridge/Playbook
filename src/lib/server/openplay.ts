@@ -34,17 +34,17 @@ const SESSION_COLS = "id, venue_id, code, title, sport, to_char(date,'YYYY-MM-DD
 export class OpenPlayError extends Error {}
 
 export const sessionById = (id: string) => q1<Session>(`SELECT ${SESSION_COLS} FROM open_play_session WHERE id=$1`, [id]);
-export const sessionByCode = (code: string) => q1<Session>(`SELECT ${SESSION_COLS} FROM open_play_session WHERE code=$1`, [code.toUpperCase()]);
+export const sessionByCode = (code: string) => q1<Session>(`SELECT ${SESSION_COLS} FROM open_play_session WHERE code=$1 AND NOT self_serve`, [code.toUpperCase()]);
 export const venueSessions = (venueId: string) =>
   q<Session & { players: number }>(
     `SELECT ${SESSION_COLS}, (SELECT count(*)::int FROM open_play_player p WHERE p.session_id=s.id AND p.status <> 'left') AS players
-       FROM open_play_session s WHERE venue_id=$1 AND date >= (now() AT TIME ZONE 'Asia/Manila')::date - 7 ORDER BY date, start_min`,
+       FROM open_play_session s WHERE venue_id=$1 AND NOT self_serve AND date >= (now() AT TIME ZONE 'Asia/Manila')::date - 7 ORDER BY date, start_min`,
     [venueId],
   );
 export const upcomingPublicSessions = (venueId: string) =>
   q<Session & { players: number }>(
     `SELECT ${SESSION_COLS}, (SELECT count(*)::int FROM open_play_player p WHERE p.session_id=s.id AND p.status <> 'left') AS players
-       FROM open_play_session s WHERE venue_id=$1 AND status IN ('scheduled','live') AND date >= (now() AT TIME ZONE 'Asia/Manila')::date ORDER BY date, start_min LIMIT 10`,
+       FROM open_play_session s WHERE venue_id=$1 AND NOT self_serve AND status IN ('scheduled','live') AND date >= (now() AT TIME ZONE 'Asia/Manila')::date ORDER BY date, start_min LIMIT 10`,
     [venueId],
   );
 export const sessionPlayers = (sessionId: string) =>
@@ -290,7 +290,7 @@ export async function fillCourts(sessionId: string) {
 }
 
 /** Record a result, rotate players, and refill free courts. */
-export async function endGame(sessionId: string, gameId: string, score: { a: number; b: number } | null, actorId: string) {
+export async function endGame(sessionId: string, gameId: string, score: { a: number; b: number } | null, actorId: string | null) {
   if (score && (score.a === score.b || [score.a, score.b].some((n) => !Number.isInteger(n) || n < 0 || n > 99))) throw new OpenPlayError("Enter the final score for both teams. A game can't end level.");
   const winner: "a" | "b" | null = score ? (score.a > score.b ? "a" : "b") : null;
   await tx(async (run) => {

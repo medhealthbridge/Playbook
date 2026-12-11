@@ -13,7 +13,7 @@ export type VenueRow = {
 };
 export type ResourceRow = {
   id: string; venue_id: string; name: string; kind: string; sports: string[]; indoor: boolean; surface: string | null; capacity: number;
-  hourly_rate_cents: number; increment_min: number; min_duration_min: number; max_duration_min: number; buffer_min: number; active: boolean;
+  hourly_rate_cents: number; increment_min: number; min_duration_min: number; max_duration_min: number; buffer_min: number; active: boolean; free_play?: boolean;
 };
 export type BookingRow = {
   id: string; ref: string; venue_id: string; resource_id: string; user_id: string | null; customer_name: string; customer_email: string | null;
@@ -114,6 +114,7 @@ export async function createHold(input: {
   if (venue.status !== "active" || (await venuePaused(venue.id))) throw new BookingError("This venue isn't taking bookings right now.");
   if (await q1("SELECT 1 FROM venue_player_block WHERE venue_id=$1 AND user_id=$2", [venue.id, user.id])) throw new BookingError("This venue isn't taking bookings from your account. Contact the venue.");
   if (!r.active || r.venue_id !== venue.id) throw new BookingError("That court isn't available.");
+  if (r.free_play) throw new BookingError("That's a free court: no booking needed. Join the free-court queue on the venue page.");
   if (!r.sports.includes(sport)) throw new BookingError("That sport isn't played on this court.");
   if (!durationsFor(r).includes(durationMin)) throw new BookingError("Choose a valid duration.");
   if (!bookingDates().includes(date)) throw new BookingError("Bookings open up to 14 days ahead.");

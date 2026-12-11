@@ -40,7 +40,7 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
   const started = st.players.length > 0;
 
   return (
-    <main id="main" className="t-public fc">
+    <main id="main" className="t-public fc on-light">
       {mine.length > 0 && <AutoRefresh seconds={10} />}
       <header>
         <p className="eyebrow"><Link href={`/venues/${v.slug}`}>{v.name}</Link> · free court</p>

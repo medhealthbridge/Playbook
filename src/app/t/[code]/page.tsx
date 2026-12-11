@@ -30,7 +30,7 @@ export default async function PublicTournament({ params }: { params: Promise<{ c
   const [entries, matches] = await Promise.all([entriesOf(bIds), matchesOf(bIds)]);
   const sport = SPORTS.find((s) => s.id === t.sport)?.name ?? t.sport;
   return (
-    <main id="main" className="t-public">
+    <main id="main" className="t-public on-light">
       {t.status === "published" && <AutoRefresh seconds={20} />}
       <header>
         <p className="eyebrow">{sport} tournament · {formatDate(t.date)} · <Link href={`/venues/${venue.slug}`}>{venue.name}</Link></p>

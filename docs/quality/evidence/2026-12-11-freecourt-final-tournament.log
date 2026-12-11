@@ -1,0 +1,14 @@
+PASS TRN-01 Owner creates a tournament from the dashboard tab; it starts as a draft the public cannot see :: url=ated. Add a bracket for each level, e.g. “Bracket A” for Intermediate. status=draft code=J6XRKY public=404
+PASS TRN-02 Named brackets per level: “Bracket A” Intermediate knockout and “Bracket B” Beginner round robin; a duplicate name is refused :: heads=["Bracket A Intermediate Knockout","Bracket B Beginner Round robin"] dup="ror=There is already a bracket called “bracket a”." defaults=Bracket A,Bracket B
+PASS TRN-03 Six teams in Bracket A make a knockout of 8 with two byes: seeds 1 and 2 go straight to the semifinals; columns are named :: entries=6 matches=7 byes=2 semis=Ana Cruz & Ben Reyes|null,Carl Diaz & Dina Uy|null cols=QUARTERFINALS,SEMIFINALS,FINAL
+PASS TRN-04 Staff enter a quarterfinal score; the winner moves into the semifinal. A tie and a non-number are refused :: tie="=A knockout match needs a winner. Check the score." junk="to 99.#m-a49a06a1-2184-4821-943b-ec74a53f19f4" ok=true moved=Ana Cruz & Ben Reyes vs Gus Lim & Ha
+PASS TRN-05 Correcting a score moves the new winner on; once the next match has a score, the earlier score is locked :: newWinnerIn=true oldRemoved=true locked="ext-round match already has a score. Clear that score first."
+PASS TRN-06 Playing on to the final shows the champion on the bracket :: champion="🏆 Champion: Carl Diaz & Dina Uy" expected="Carl Diaz & Dina Uy"
+PASS TRN-07 Round robin of four: six matches, standings by wins then point difference, draws allowed :: matches=6 table=["1 Mia Paz 1 1 0 +8","2 Noel Ramos 1 0 0 (1 drawn) 0","3 Ola Santos 1 0 0 (1 drawn) 0","4 Paul Tiu 1 0 1 -8"]
+PASS TRN-08 Entries are locked once matches exist (a replayed save is refused); reset needs the confirm box :: replay=303 o change the entries.#b-d9c52b17-99f8-4ffa-a2ed-d64df1221664 body= entries=6 reset="ing deletes every score in this bracket." matches=7
+PASS TRN-09 Staff cannot create brackets or tournaments; another venue’s owner cannot score or change this tournament :: staffAdd=303→/venue?denied=1 ownerB=303→/venue?denied=1 / 303→/venue/f61d5d89-b223-4f9d-b315-f5c95906e6bc?tab=to anon=303→/login?next=%2Fvenue%2Fb8ff60d3-ecaf-4
+PASS TRN-10 Published: the public page shows both brackets, short names only, the champion, and no horizontal scroll on a phone :: msg="ed. Anyone with the link can now see the brackets." A=true B=true champ=true short=true fullName=false overflow=false robots=noindex forms=0
+PASS TRN-11 The venue page lists the published tournament; hiding it makes the public page 404 again :: listed=1 afterHide=404
+PASS TRN-12 Deleting needs the confirm box; with it, the tournament, brackets and matches are gone and the link 404s :: no=" box to confirm deleting the tournament." yes="ournaments&ok=Deleted “QA December Cup”." left={"t":0,"b":0} public=404
+
+12/12 tournament checks passed.

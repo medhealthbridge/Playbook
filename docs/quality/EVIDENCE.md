@@ -263,3 +263,39 @@ Test bugs fixed along the way (not app bugs):
 - Headings are uppercased by CSS, so exact text matches missed.
 
 Not verified: printing a bracket (print CSS added but not checked), and brackets above 16 entries in a browser (unit tests cover up to 64).
+
+## 2026-12-11 — free court: players run the queue, no sign-up (T3)
+
+Candidate: e201799 plus the button-contrast fix in this commit. Environment: local production build against the Neon `dev`
+branch (migrated: `resource.free_play`, `open_play_session.self_serve` / `host_player_id`, `open_play_player.device_key` /
+`client_key` / `until_at`, one free-court queue per venue per day). QA fixtures cleaned and re-seeded before each suite.
+
+| Check | Command / procedure | Result | State | Output |
+|---|---|---|---|---|
+| Lint + types + unit | `npm run lint`, `npm test` | 0 errors (1 known warning); all unit tests pass | VERIFIED | — |
+| Free court browser suite | `node tests/qa/freecourt.js` | 14/14 (first run 10/14: 1 real finding, 3 test bugs) | VERIFIED | evidence/2026-12-11-freecourt-final-freecourt.log |
+| Regression, clean seed each | quality, qa, messages, tournament, payments, model | 9/9, 38/38, 17/17, 12/12, 20/20, 19/19 | VERIFIED | evidence/2026-12-11-freecourt-regress-*.log |
+| Visual (phone) | host and player views | Host sees the QR, the hand-off choice, and Done with an optional score; the line shows short names | VERIFIED | evidence/2026-12-11-freecourt-*-phone.png |
+
+What FC-01..14 cover:
+- **Owner switch.** The free court is off by default. When the owner switches it on, the court card appears on the venue page and that court leaves the booking picker. Booking it is also refused on the server.
+- **No-account start.** The first phone starts the queue with no account and becomes host, with a QR. Its cookie is httpOnly and only a hash of it is stored.
+- **Automatic games.** Four waiting players start a game automatically.
+- **Ending a game.** Someone who is waiting but not in the game sees no Done button, and a replayed Done is refused. A player in the game ends it: the score is saved and the next four are called. Done also works without a score. A game running past 20 minutes can be ended by anyone in the line.
+- **Removing names.** The host can remove a name. A non-host's replayed Remove is refused.
+- **Host hand-off.** A host who leaves can pick the next host, who then sees the QR. A host whose time runs out hands over automatically to whoever has been here longest.
+- **One entry per phone.** A phone can join once. Friends without a phone can be added.
+- **Privacy on screen.** Others' names show as first name + last initial. No horizontal scroll at phone width.
+- **Midnight.** At midnight the day's queue is deleted (not just hidden), and the next visitor starts fresh. The cron refuses requests without its secret.
+- **Owner clear.** The owner can clear the queue (the confirm box is required). Switching the court off closes the page, and the court is bookable again.
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-11-1 | High (would break real use) | Join limits were per internet connection (6 groups an hour, 12 names). A whole venue on one Wi-Fi network, or on a mobile carrier that shares addresses, would be locked out after 6 groups. | Limits loosened to 30 groups an hour and 40 names: enough to stop floods, not normal play. The main control is one entry per phone. | FC-10, FC-11 |
+| F-2026-12-11-2 | Medium (a11y) | On the public pages (free court and brackets) the secondary buttons ("Make host", "Remove", "Hide") used dark-background colours, so they were almost invisible. | Public pages marked as light surfaces. | screenshot; suites re-run |
+
+Known limits: anyone with the link can join from anywhere (venues have no map coordinates yet to check presence). The host or the
+owner removes unknown names. Not tested in a real browser across midnight; the wipe was simulated by moving the day back.
+Not verified: the new cron schedule on Vercel (16:02 UTC = 00:02 Manila).

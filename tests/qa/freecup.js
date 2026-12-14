@@ -63,12 +63,25 @@ const done = (u) => /[?&](ok|error)=/.test(String(u));
     return [/even number/.test(u) && !(await cup()), `"${u.slice(-70)}"`];
   });
 
-  await check('CUP-03', 'Host starts a doubles knockout with the 4 waiting on 1 court: it takes the idle Court 2, pairs balanced, players leave the line', async () => {
-    const u = await act(P.ana.page, URL, async (p) => {
-      await p.locator('summary', { hasText: 'Start a quick cup' }).click();
-      await p.selectOption('#cup-courts', '1');
-      await p.click('button:has-text("Start the cup")');
+  await check('CUP-11', 'A tampered player ID (not in today\'s line) is refused and no cup is made', async () => {
+    await P.ana.page.goto(URL);
+    const f = await captureForm(P.ana.page, P.ana.page.locator('form:has(#cup-format)'));
+    const r = await replay(P.ana.page, URL, f, { cup_player: '00000000-0000-4000-8000-000000000000' });
+    return [/Someone you picked/.test(decodeURIComponent(r.location)) && !(await cup()), `"${decodeURIComponent(r.location).slice(-70)}" noCup=${!(await cup())}`];
+  });
+
+  await check('CUP-03', 'Host taps Start twice at once: exactly one cup. It takes the idle Court 2, pairs balanced, players leave the line', async () => {
+    await P.ana.page.goto(URL);
+    // Two real submissions of the host's form, in parallel (the browser's own form data, all four players).
+    const codes = await P.ana.page.evaluate(async () => {
+      const f = [...document.querySelectorAll('form')].find((x) => x.querySelector('#cup-format'));
+      f.querySelector('#cup-courts').value = '1';
+      const send = () => fetch(location.pathname, { method: 'POST', body: new FormData(f), redirect: 'manual' }).then((r) => r.status);
+      return Promise.all([send(), send()]);
     });
+    const n = (await db('SELECT count(*)::int AS n FROM tournament t JOIN open_play_session s ON s.id=t.free_session_id WHERE s.venue_id=$1', [A.id]))[0].n;
+    if (n !== 1) return [false, `cups=${n} statuses=${codes}`];
+    const u = 'cup is on';
     const t = await cup();
     const entries = t ? await db('SELECT e.* FROM tournament_entry e JOIN tournament_bracket b ON b.id=e.bracket_id WHERE b.tournament_id=$1', [t.id]) : [];
     const s = await S();
@@ -138,13 +151,19 @@ const done = (u) => /[?&](ok|error)=/.test(String(u));
     return [/Eli G\./.test(txt) && !/Eli Go/.test(txt) && listed === 0 && onVenue === 0, `short=${/Eli G\./.test(txt)} fullHidden=${!/Eli Go/.test(txt)} ownerList=${listed} venuePage=${onVenue}`];
   });
 
-  await check('CUP-09', 'No horizontal scroll on a phone with a running cup', async () => {
+  await check('CUP-09', 'No horizontal scroll on a phone with a running cup; no axe (WCAG 2.2 AA) violations in the page body, light and dark', async () => {
     await db('UPDATE tournament SET status=$2 WHERE id=$1', [(await cup()).id, 'published']);
     await P.ana.page.goto(URL);
     const w = await P.ana.page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     await P.ana.page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/freecup-host-phone.png` : '/dev/null', fullPage: true }).catch(() => {});
+    const axeSrc = require('fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const axe = async (scheme) => {
+      await P.ana.page.emulateMedia({ colorScheme: scheme }); await P.ana.page.goto(URL); await P.ana.page.addScriptTag({ content: axeSrc });
+      return P.ana.page.evaluate(async () => (await window.axe.run(document.querySelector('main'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } })).violations.map((v) => `${v.id}:${v.nodes.length}`));
+    };
+    const light = await axe('light'); const dark = await axe('dark');
     await db('UPDATE tournament SET status=$2 WHERE id=$1', [(await cup()).id, 'done']);
-    return [w[0] <= w[1], `scrollWidth=${w[0]} viewport=${w[1]}`];
+    return [w[0] <= w[1] && light.length === 0 && dark.length === 0, `scrollWidth=${w[0]} viewport=${w[1]} axeLight=${light} axeDark=${dark}`];
   });
 
   await check('CUP-10', 'Midnight: the cup is deleted along with the day\'s free court', async () => {

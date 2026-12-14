@@ -96,7 +96,8 @@ export async function freeState(s: FreeSession) {
     q<Player & { device_key: string | null; until_at: string | null }>(
       "SELECT * FROM open_play_player WHERE session_id=$1 AND status <> 'left' ORDER BY queue_at NULLS LAST, created_at", [s.id]),
     q<Game>("SELECT id, session_id, resource_id, team_a, team_b, winner, status, started_at FROM open_play_game WHERE session_id=$1 AND status='playing'", [s.id]),
-    q<{ id: string; name: string }>("SELECT id, name FROM resource WHERE id = ANY($1) ORDER BY sort, created_at", [s.court_ids]),
+    // Every free court, including any a quick cup has taken out of the rotation.
+    q<{ id: string; name: string }>("SELECT id, name FROM resource WHERE id = ANY($1) OR (venue_id=$2 AND active AND free_play) ORDER BY sort, created_at", [s.court_ids, s.venue_id]),
   ]);
   return { players, games, courts };
 }
@@ -123,9 +124,10 @@ export async function joinFreeCourt(v: FreeVenue, device: string, client: string
     );
     const [s] = await run<FreeSession>(`SELECT ${SESSION_COLS} FROM open_play_session WHERE venue_id=$1 AND self_serve AND date=$2 FOR UPDATE`, [v.id, date]);
     if (!s) throw new FreeCourtError("Couldn't start the free court. Try again.");
-    // Courts the owner switched on or off since this morning.
-    await run("UPDATE open_play_session SET court_ids=$2 WHERE id=$1", [s.id, courts.map((c) => c.id)]);
-    s.court_ids = courts.map((c) => c.id);
+    // Courts the owner switched on or off since this morning, less any a running quick cup is using.
+    const [cup] = await run<{ ids: string[] | null }>("SELECT cup_court_ids AS ids FROM tournament WHERE free_session_id=$1 AND status <> 'done'", [s.id]);
+    s.court_ids = courts.map((c) => c.id).filter((c) => !(cup?.ids ?? []).includes(c));
+    await run("UPDATE open_play_session SET court_ids=$2 WHERE id=$1", [s.id, s.court_ids]);
     await sweepWith(run, s);
     const [counts] = await run<{ mine: number; conn: number; all: number; recent: number }>(
       `SELECT count(*) FILTER (WHERE device_key=$2)::int AS mine,

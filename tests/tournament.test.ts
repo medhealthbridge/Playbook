@@ -1,7 +1,7 @@
 // Run: npm test
 import assert from "node:assert/strict";
 import {
-  champion, checkScore, nextSlot, parseEntries, publicTeam, roundName, roundRobin, roundsFor, seedPositions, shuffle, singleElimination, standings, type Match,
+  champion, checkScore, nextSlot, pairUp, parseEntries, publicTeam, roundName, roundRobin, roundsFor, seedPositions, shuffle, singleElimination, standings, type Match, type CupPlayer,
 } from "../src/lib/tournament/bracket.ts";
 
 let passed = 0;
@@ -106,4 +106,17 @@ test("public team names show first name and last initial", () => {
   assert.equal(publicTeam("Ana Cruz and Ben Reyes"), "Ana C. and Ben R.");
 });
 
+
+test("quick cup doubles: balanced pairs strongest with weakest, random keeps everyone, odd refused", () => {
+  const ps: CupPlayer[] = [
+    { id: "1", name: "A", skill: "beginner" }, { id: "2", name: "B", skill: "advanced" },
+    { id: "3", name: "C", skill: "intermediate" }, { id: "4", name: "D", skill: "advanced" },
+  ];
+  const bal = pairUp(ps, "balanced").map((t) => t.map((p) => p.id).sort().join(""));
+  assert.deepEqual(bal, ["12", "34"]);
+  const rnd = pairUp(ps, "random", () => 0.3);
+  assert.equal(rnd.length, 2);
+  assert.deepEqual(rnd.flat().map((p) => p.id).sort(), ["1", "2", "3", "4"]);
+  assert.throws(() => pairUp(ps.slice(0, 3), "balanced"));
+});
 console.log(`tournament: ${passed} passed`);

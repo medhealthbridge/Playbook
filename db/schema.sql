@@ -666,3 +666,12 @@ ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS device_key text;
 ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS client_key text;
 ALTER TABLE open_play_player ADD COLUMN IF NOT EXISTS until_at timestamptz;
 CREATE INDEX IF NOT EXISTS open_play_player_device_idx ON open_play_player (session_id, device_key) WHERE device_key IS NOT NULL;
+
+-- ---------------------------------------------------------------- Quick cup (a tournament started from the free court)
+-- The free-court host picks players from the line; they get a knockout or round robin on some of the free courts while
+-- the rest of the line keeps rotating on the others. The cup belongs to the day's free court, so it goes at midnight too.
+ALTER TABLE tournament ADD COLUMN IF NOT EXISTS free_session_id text REFERENCES open_play_session(id) ON DELETE CASCADE;
+ALTER TABLE tournament ADD COLUMN IF NOT EXISTS cup_court_ids text[];
+CREATE UNIQUE INDEX IF NOT EXISTS tournament_one_live_cup ON tournament (free_session_id) WHERE free_session_id IS NOT NULL AND status <> 'done';
+-- Which free-court players make up an entry (so they can enter their own scores).
+ALTER TABLE tournament_entry ADD COLUMN IF NOT EXISTS player_ids text[];

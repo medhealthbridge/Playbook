@@ -10,6 +10,7 @@ import {
   FC, FreeCourtError, clearFreeCourt, deviceHash, finishFreeGame, hostRemove, joinFreeCourt, leaveFreeCourt, passHost, setFreeCourt,
   todayFreeSession, venueForFree,
 } from "@/lib/server/freecourt";
+import { endCup, scoreCup, startCup } from "@/lib/server/freecup";
 
 // Player actions need no account: a phone is known by a random cookie (only its hash is stored).
 // Every action re-checks the venue, today's queue, and what this phone is allowed to do.
@@ -101,6 +102,37 @@ export async function passHostFree(formData: FormData) {
   const { slug, s, dev } = await context(formData);
   await guard(slug, () => passHost(s, dev, str(formData, "player_id", 60)));
   to(slug, { ok: "Host role passed on." });
+}
+
+// ---------------------------------------------------------------- quick cup
+export async function startCupFree(formData: FormData) {
+  const { slug, s, dev } = await context(formData);
+  const playerIds = formData.getAll("cup_player").map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 64);
+  const teamSize = str(formData, "team_size", 2) === "1" ? 1 : 2;
+  const pairing = str(formData, "pairing", 10) === "random" ? "random" : "balanced";
+  const format = str(formData, "format", 20) === "round_robin" ? "round_robin" : "single_elim";
+  const courts = Number(str(formData, "courts", 2)) || 1;
+  await guard(slug, () => startCup(s, dev, { playerIds, teamSize, pairing, format, courts }));
+  to(slug, { ok: "The cup is on! Players enter their own scores below." });
+}
+
+export async function scoreCupFree(formData: FormData) {
+  const { slug, s, dev } = await context(formData);
+  let score: { a: number; b: number } | null = null;
+  if (str(formData, "clear") !== "1") {
+    const a = String(formData.get("score_a") ?? "").trim();
+    const b = String(formData.get("score_b") ?? "").trim();
+    if (!/^\d{1,2}$/.test(a) || !/^\d{1,2}$/.test(b)) to(slug, { error: "Type both scores (0–99)." });
+    score = { a: Number(a), b: Number(b) };
+  }
+  await guard(slug, () => scoreCup(s, dev, str(formData, "match_id", 60), score));
+  to(slug, { ok: score ? "Score saved." : "Score cleared." });
+}
+
+export async function endCupFree(formData: FormData) {
+  const { slug, s, dev } = await context(formData);
+  await guard(slug, () => endCup(s, dev));
+  to(slug, { ok: "Cup ended. Everyone is back in the line." });
 }
 
 // ---------------------------------------------------------------- owner / manager

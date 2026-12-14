@@ -172,3 +172,22 @@ export function publicTeam(name: string): string {
     return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0] ?? "";
   }).join("").replace(/\s+/g, " ").replace(/ ,/g, ",").trim() || "Team";
 }
+
+// ---------------------------------------------------------------- quick cup (free court)
+export type CupPlayer = { id: string; name: string; skill: "beginner" | "intermediate" | "advanced" };
+const SKILL_RANK = { beginner: 0, intermediate: 1, advanced: 2 } as const;
+
+/**
+ * Doubles teams for a quick cup. "balanced" pairs the strongest with the weakest (in line order within a level),
+ * so teams come out even; "random" shuffles. Needs an even number of players.
+ */
+export function pairUp(players: CupPlayer[], mode: "balanced" | "random", rnd: () => number = Math.random): CupPlayer[][] {
+  if (players.length % 2) throw new Error("Doubles needs an even number of players.");
+  if (mode === "random") {
+    const s = shuffle(players, rnd);
+    return Array.from({ length: s.length / 2 }, (_, i) => [s[2 * i], s[2 * i + 1]]);
+  }
+  const sorted = players.map((p, i) => ({ p, i })).sort((x, y) => SKILL_RANK[y.p.skill] - SKILL_RANK[x.p.skill] || x.i - y.i).map((x) => x.p);
+  const n = sorted.length;
+  return Array.from({ length: n / 2 }, (_, i) => [sorted[i], sorted[n - 1 - i]]);
+}

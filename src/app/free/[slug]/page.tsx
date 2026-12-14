@@ -7,7 +7,9 @@ import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { Flash } from "@/components/portal/Portal";
 import { publicName } from "@/lib/openplay/queue";
 import { FC, closedReason, deviceHash, freeState, sweep, todayFreeSession, venueForFree } from "@/lib/server/freecourt";
-import { doneFree, joinFree, leaveFree, passHostFree, removeFree } from "../actions";
+import { cupOf, CUP } from "@/lib/server/freecup";
+import { BracketView } from "@/components/tournament/BracketView";
+import { doneFree, endCupFree, joinFree, leaveFree, passHostFree, removeFree, scoreCupFree, startCupFree } from "../actions";
 
 export const metadata: Metadata = { title: "Free court — Playbook", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -38,6 +40,11 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
   const nm = (id: string) => { const p = byId.get(id); return p ? (mine.some((m) => m.id === id) ? `${p.name} (you)` : publicName(p.name)) : "—"; };
   const hidden = <input type="hidden" name="slug" value={v.slug} />;
   const started = st.players.length > 0;
+  const cup = s ? await cupOf(s.id) : null;
+  const cupLive = !!cup?.live;
+  const cupCourts = cupLive ? cup!.t.cup_court_ids ?? [] : [];
+  const cupPlayers = new Set(cupLive ? cup!.entries.flatMap((e) => e.player_ids ?? []) : []);
+  const myIds = new Set(mine.map((m) => m.id));
 
   return (
     <main id="main" className="t-public fc on-light">
@@ -56,7 +63,7 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
               {mine.map((p) => {
                 const g = st.games.find((x) => x.team_a.includes(p.id) || x.team_b.includes(p.id));
                 const court = g ? st.courts.find((c) => c.id === g.resource_id)?.name : null;
-                return <p key={p.id} className="fc-status"><strong>{p.name}</strong>{p.id === host?.id ? " · host" : ""}: {g ? <>on <strong>{court}</strong> now</> : p.status === "waiting" ? <>#{pos(p.id)} in line</> : p.status}</p>;
+                return <p key={p.id} className="fc-status"><strong>{p.name}</strong>{p.id === host?.id ? " · host" : ""}: {g ? <>on <strong>{court}</strong> now</> : p.status === "waiting" ? <>#{pos(p.id)} in line</> : cupPlayers.has(p.id) ? <>in the cup</> : p.status}</p>;
               })}
               {iHost && (
                 <div className="fc-host">
@@ -93,7 +100,7 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
                 const stuck = g && Date.now() - new Date(g.started_at).getTime() > FC.stuckMinutes * 60_000;
                 return (
                   <div key={c.id} className={`board-court fc-court ${g ? "on" : ""}`}>
-                    <h3>{c.name}</h3>
+                    <h3>{c.name}{cupCourts.includes(c.id) && <span className="fc-cup-tag"> · cup</span>}</h3>
                     {g ? (
                       <>
                         <p className="fc-team">{g.team_a.map(nm).join(" & ")}</p>
@@ -115,7 +122,7 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
                           </form>
                         )}
                       </>
-                    ) : <p className="hint">{waiting.length ? "Waiting for 4 players" : "Free — join the line"}</p>}
+                    ) : cupCourts.includes(c.id) ? <p className="hint">Cup matches play here</p> : <p className="hint">{waiting.length ? "Waiting for 4 players" : "Free — join the line"}</p>}
                   </div>
                 );
               })}
@@ -140,6 +147,79 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
               </ol>
             )}
           </section>
+
+          {cup && (
+            <section className="app-card fc-cup" aria-labelledby="fc-cup">
+              <h2 id="fc-cup">{cupLive ? "Quick cup" : "Last cup"} <span className="hint">· {cup.bracket.format === "single_elim" ? "Knockout" : "Round robin"}, {cup.t.team_size === 2 ? "doubles" : "singles"}</span></h2>
+              {cupLive && <p className="hint">Playing on {st.courts.filter((c) => cupCourts.includes(c.id)).map((c) => c.name).join(", ")}. Players in a match enter its score; the winner moves on by itself.</p>}
+              <BracketView
+                bracket={cup.bracket}
+                entries={cup.entries}
+                matches={cup.matches}
+                publicView
+                scoreForm={cupLive ? (m, nameA, nameB) => {
+                  const can = iHost || cup.entries.some((e) => (e.id === m.entry_a || e.id === m.entry_b) && (e.player_ids ?? []).some((id) => myIds.has(id)));
+                  if (!can) return null;
+                  return (
+                    <form action={scoreCupFree} className="bk-form">
+                      {hidden}
+                      <input type="hidden" name="match_id" value={m.id} />
+                      <label className="sr-only" htmlFor={`ca-${m.id}`}>Score for {nameA}</label>
+                      <input id={`ca-${m.id}`} name="score_a" className="input" inputMode="numeric" pattern="[0-9]{1,2}" defaultValue={m.score_a ?? ""} required />
+                      <span aria-hidden="true">–</span>
+                      <label className="sr-only" htmlFor={`cb-${m.id}`}>Score for {nameB}</label>
+                      <input id={`cb-${m.id}`} name="score_b" className="input" inputMode="numeric" pattern="[0-9]{1,2}" defaultValue={m.score_b ?? ""} required />
+                      <button className="btn btn-xs" type="submit">Save</button>
+                      {m.score_a != null && <button className="btn btn-xs btn-ghost" type="submit" name="clear" value="1" formNoValidate>Clear</button>}
+                    </form>
+                  );
+                } : undefined}
+              />
+              <p className="hint">Share the bracket: <Link href={`/t/${cup.t.code}`}>{base.replace(/^https?:\/\//, "")}/t/{cup.t.code}</Link></p>
+              {cupLive && iHost && (
+                <form action={endCupFree}>
+                  {hidden}
+                  <button className="btn btn-outline" type="submit">End the cup (everyone back in line)</button>
+                </form>
+              )}
+            </section>
+          )}
+
+          {iHost && !cupLive && waiting.length >= 2 && (
+            <details className="app-card fc-cup-start">
+              <summary><strong>Start a quick cup</strong> <span className="hint">· a mini tournament with players from the line</span></summary>
+              <form action={startCupFree} className="form-grid" style={{ marginTop: 12 }}>
+                {hidden}
+                <fieldset className="fc-pick">
+                  <legend>Who&apos;s playing (players in a game now can&apos;t be picked)</legend>
+                  {waiting.map((p) => (
+                    <label key={p.id} className="fc-check"><input type="checkbox" name="cup_player" value={p.id} defaultChecked /> {nm(p.id)} <span className="hint">· {LEVEL[p.skill]}</span></label>
+                  ))}
+                </fieldset>
+                <div className="field-row">
+                  <div className="field"><label htmlFor="cup-size">Play</label>
+                    <select id="cup-size" name="team_size" className="select" defaultValue="2"><option value="2">Doubles</option><option value="1">Singles</option></select>
+                  </div>
+                  <div className="field"><label htmlFor="cup-pair">Doubles partners</label>
+                    <select id="cup-pair" name="pairing" className="select" defaultValue="balanced"><option value="balanced">Balanced (strong + newer player)</option><option value="random">Random</option></select>
+                  </div>
+                  <div className="field"><label htmlFor="cup-format">Format</label>
+                    <select id="cup-format" name="format" className="select" defaultValue="single_elim">
+                      <option value="single_elim">Knockout (up to {CUP.maxEntries.single_elim})</option>
+                      <option value="round_robin">Round robin (up to {CUP.maxEntries.round_robin})</option>
+                    </select>
+                  </div>
+                  <div className="field"><label htmlFor="cup-courts">Courts for the cup</label>
+                    <select id="cup-courts" name="courts" className="select" defaultValue={String(Math.max(1, st.courts.length - 1))}>
+                      {st.courts.map((_, i) => <option key={i} value={i + 1}>{i + 1}{i + 1 === st.courts.length ? " (all: the line pauses)" : ""}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <p className="hint">The draw is random. Players not in the cup keep rotating on the other courts. When you end the cup, its players go back to the end of the line.</p>
+                <button className="btn" type="submit">Start the cup</button>
+              </form>
+            </details>
+          )}
 
           {mine.length === 0 && (
             <form action={joinFree} className="app-card form-grid">

@@ -20,7 +20,7 @@ const T_COLS = "id, venue_id, code, name, sport, to_char(date,'YYYY-MM-DD') AS d
 const UUID = /^[0-9a-f-]{36}$/i;
 // No 0/O/1/I so codes can be read aloud and typed from a poster.
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const newCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+export const newCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
 export const tournamentById = (id: string) => (UUID.test(id) ? q1<Tournament>(`SELECT ${T_COLS} FROM tournament WHERE id=$1`, [id]) : Promise.resolve(null));
 /** Public lookup: only published or finished events are visible. */
@@ -31,13 +31,13 @@ export const venueTournaments = (venueId: string) =>
     `SELECT t.id, t.venue_id, t.code, t.name, t.sport, to_char(t.date,'YYYY-MM-DD') AS date, t.team_size, t.status, t.notes, t.created_at,
             (SELECT count(*)::int FROM tournament_bracket b WHERE b.tournament_id=t.id) AS brackets,
             (SELECT count(*)::int FROM tournament_entry e JOIN tournament_bracket b ON b.id=e.bracket_id WHERE b.tournament_id=t.id) AS entries
-       FROM tournament t WHERE t.venue_id=$1 ORDER BY t.date DESC, t.created_at DESC LIMIT 100`,
+       FROM tournament t WHERE t.venue_id=$1 AND t.free_session_id IS NULL ORDER BY t.date DESC, t.created_at DESC LIMIT 100`,
     [venueId],
   );
 /** Upcoming published events for the public venue page. */
 export const upcomingTournaments = (venueId: string) =>
   q<{ code: string; name: string; date: string }>(
-    "SELECT code, name, to_char(date,'YYYY-MM-DD') AS date FROM tournament WHERE venue_id=$1 AND status='published' AND date >= (now() AT TIME ZONE 'Asia/Manila')::date - 1 ORDER BY date LIMIT 5",
+    "SELECT code, name, to_char(date,'YYYY-MM-DD') AS date FROM tournament WHERE venue_id=$1 AND free_session_id IS NULL AND status='published' AND date >= (now() AT TIME ZONE 'Asia/Manila')::date - 1 ORDER BY date LIMIT 5",
     [venueId],
   );
 
@@ -61,7 +61,7 @@ export async function bracketInVenue(bracketId: string, venueId: string) {
 }
 
 export async function createTournament(venueId: string, actorId: string, t: { name: string; date: string; sport: string; teamSize: number; notes: string | null }) {
-  const active = await q1<{ n: number }>("SELECT count(*)::int AS n FROM tournament WHERE venue_id=$1 AND status <> 'done'", [venueId]);
+  const active = await q1<{ n: number }>("SELECT count(*)::int AS n FROM tournament WHERE venue_id=$1 AND free_session_id IS NULL AND status <> 'done'", [venueId]);
   if (active!.n >= 30) throw new TournamentError("You have 30 open tournaments. Mark finished ones as done first.");
   for (let i = 0; i < 5; i++) {
     const r = await q1<{ id: string }>(
@@ -137,7 +137,7 @@ export async function setEntries(bracketId: string, actorId: string, names: stri
 }
 
 /** Make the matches from the entries. `draw` shuffles the order first (a random draw instead of seeding). */
-export async function generateBracket(bracketId: string, actorId: string, draw: boolean) {
+export async function generateBracket(bracketId: string, actorId: string | null, draw: boolean) {
   await tx(async (run) => {
     const [b] = await run<{ generated_at: string | null; format: Format }>("SELECT generated_at, format FROM tournament_bracket WHERE id=$1 FOR UPDATE", [bracketId]);
     if (!b) throw new TournamentError("That bracket no longer exists.");
@@ -183,7 +183,7 @@ async function advance(run: Run, bracketId: string, m: MatchRow, rounds: number,
 }
 
 /** Record a final score. In a knockout the winner moves on; correcting a score moves the new winner instead. */
-export async function recordScore(bracketId: string, matchId: string, actorId: string, a: number, b: number, court: string | null) {
+export async function recordScore(bracketId: string, matchId: string, actorId: string | null, a: number, b: number, court: string | null) {
   await tx(async (run) => {
     const [br] = await run<{ format: Format; generated_at: string | null }>("SELECT format, generated_at FROM tournament_bracket WHERE id=$1 FOR UPDATE", [bracketId]);
     if (!br?.generated_at) throw new TournamentError("Make the matches first.");
@@ -203,7 +203,7 @@ export async function recordScore(bracketId: string, matchId: string, actorId: s
   await audit(actorId, "tournament.score", "tournament_match", matchId, { a, b });
 }
 
-export async function clearScore(bracketId: string, matchId: string, actorId: string) {
+export async function clearScore(bracketId: string, matchId: string, actorId: string | null) {
   await tx(async (run) => {
     const [br] = await run<{ format: Format }>("SELECT format FROM tournament_bracket WHERE id=$1 FOR UPDATE", [bracketId]);
     const [m] = await run<MatchRow>("SELECT * FROM tournament_match WHERE id=$1 AND bracket_id=$2", [matchId, bracketId]);

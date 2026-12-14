@@ -1,0 +1,16 @@
+PASS FC-01 Off by default; the owner makes Court 1 a free court; the venue page shows the free-court card and Court 1 can no longer be booked :: off=true toggle="ers start the queue from your venue page; no booking needed." card=1 court1InPicker=0
+PASS FC-02 First player, no account: starts the free court, becomes host, and their phone shows the QR :: heading="Start the free court" host=true qr=1 account=null cookieHttpOnly=true hashed=true
+PASS FC-03 Three more join from the link; with four waiting a game starts on its own, and each phone says which court :: joinHeading="Join the line" game=true benStatus="Ben Reyes: on Alpha Pickle Court 1 now" benSeesQr=0
+PASS FC-04 Someone waiting (not in the game, not host) sees no Done button, and a replayed Done is refused :: eliButton=0 replay="rs in that game (or the host) can end it. Anyone can after 20 minutes." gamesLive=1
+PASS FC-05 A player in the game taps Done with a score; it is saved, the next four are called, and the finishers go to the back :: msg="g?ok=Game recorded. Next players are up." saved={"score_a":11,"score_b":8,"winner":"a","status":"done"} nextHasEliFay=true
+PASS FC-06 Done without a score also works (score is optional) :: msg="g?ok=Game recorded. Next players are up." saved={"score_a":null,"winner":null,"status":"done"}
+PASS FC-07 The host can remove a name; a non-host replay of Remove is refused :: hostSeesRemove=2 nonHost="ig?error=Only the host can remove names." statusAfterNonHost=waiting host="sig?ok=Removed from the queue." after=left (Fay Sy)
+PASS FC-08 Host leaves and picks the next host; that player now sees the QR :: host=true deeQr=1 ana=playing
+PASS FC-09 Host forgets to pass it on (their time runs out): the host role goes to whoever has been here longest :: dee=left newHost=Ana Cruz matches=true
+PASS FC-10 One phone can only be in the line once; friends without a phone can be added (up to 3) :: cyFormShown=0 msg="pasig?ok=You're in the queue, with 2 friends." group=Gia Paz,Hal Ong,Ivy Co
+PASS FC-11 A game left running past 20 minutes can be ended by anyone in the line :: by=ana msg="g?ok=Game recorded. Next players are up." status=done
+PASS FC-12 Public names are first name + last initial; no horizontal scroll at phone width :: ownFull=true othersFull=false othersShort=true overflow=false
+PASS FC-13 Midnight: yesterday’s list is gone (deleted, not hidden) and the next visitor starts fresh; the cron refuses without its secret :: heading="Start the free court" left={"s":0,"p":0} cronNoSecret=401
+PASS FC-14 Owner clears the queue and switches the court back: the free-court page closes and Court 1 is bookable again :: no="clearing the free court queue." yes="Free court queue cleared." gone=true off="kle Court 1 is bookable again." closed=true
+
+14/14 free court checks passed.

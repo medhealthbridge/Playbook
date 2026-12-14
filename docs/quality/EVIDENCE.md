@@ -328,8 +328,13 @@ rotation. The cup has a public bracket page (short names) and is deleted at midn
 |---|---|---|---|
 | Lint + types | `npm run lint`, `npx tsc --noEmit` | 0 errors (1 known warning) | VERIFIED |
 | Unit | `npm test` (adds a pairing test) | tournament 15/15, all others pass | VERIFIED |
-| Quick cup browser suite | `node tests/qa/freecup.js` | 10/10 on first run | VERIFIED |
-| Visual (phone) | host view at 390px with a running cup | no horizontal scroll; bracket, score boxes and End button visible | VERIFIED |
+| Quick cup browser suite | `node tests/qa/freecup.js` | 11/11 (first full run 10/11: 1 real contrast finding) | VERIFIED — evidence/2026-12-14-freecup-final.log |
+| Visual + a11y (phone) | host view at 390px with a running cup; axe-core WCAG 2.2 AA on the page body, light and dark | no horizontal scroll; 0 violations after the fix | VERIFIED |
+| Regression, clean seed each | quality, qa, messages, tournament, payments, freecourt, model | 9/9, 38/38, 17/17, 12/12, 20/20, 14/14, 19/19 | VERIFIED — evidence/2026-12-14-regress-*.log |
+
+Added after the first run (wave check): CUP-11 a tampered player ID (not in today's line) is refused; CUP-03 now submits
+the host's real form twice in parallel and exactly one cup is made (session lock + one-live-cup unique index); CUP-09
+runs axe-core in light and dark.
 
 What CUP-01..10 cover: only the host sees or can replay "start" and "end"; odd doubles refused; balanced pairs; the cup
 takes the idle court and leaves the rotation; a player outside a match can't score it (UI or replay); the in-match player's
@@ -341,6 +346,8 @@ Tournaments tab or on the venue page; midnight deletes it.
 
 | ID | Severity | Finding | Fix | Regression check |
 |---|---|---|---|---|
+| F-2026-12-14-2 | Medium (a11y) | The "cup" label on court cards was light-green text on white (axe color-contrast, WCAG 1.4.3). | Now a badge with dark text on lime, fixed colours so dark mode keeps contrast. | CUP-09 (axe light and dark) |
+| F-2026-12-14-3 | Low (test harness) | model.js M14 booked a slot "today"; after closing time (run at 22:36 Manila) there are none, and M18 depended on it. | M14 books tomorrow. | model 19/19 |
 | F-2026-12-14-1 | Low (test harness) | The QA seed's "confirm booking" click could land before the page was ready, leaving the booking on hold; T-W5 then saw no booking fee. | Seed now checks the booking is confirmed and clicks again if not. | qa.js T-W5 |
 
 Known limits: anyone in the cup who leaves stays in the bracket as a name (the host can still score for them). A cup on

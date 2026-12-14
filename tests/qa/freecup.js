@@ -159,7 +159,7 @@ const done = (u) => /[?&](ok|error)=/.test(String(u));
     const axeSrc = require('fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
     const axe = async (scheme) => {
       await P.ana.page.emulateMedia({ colorScheme: scheme }); await P.ana.page.goto(URL); await P.ana.page.addScriptTag({ content: axeSrc });
-      return P.ana.page.evaluate(async () => (await window.axe.run(document.querySelector('main'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } })).violations.map((v) => `${v.id}:${v.nodes.length}`));
+      return P.ana.page.evaluate(async () => (await window.axe.run(document.querySelector('main'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } })).violations.map((v) => `${v.id}:${v.nodes.length}[${v.nodes.map((x) => x.target.join(" ")).join(" | ")}]`));
     };
     const light = await axe('light'); const dark = await axe('dark');
     await db('UPDATE tournament SET status=$2 WHERE id=$1', [(await cup()).id, 'done']);

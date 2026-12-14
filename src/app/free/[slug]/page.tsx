@@ -100,7 +100,7 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
                 const stuck = g && Date.now() - new Date(g.started_at).getTime() > FC.stuckMinutes * 60_000;
                 return (
                   <div key={c.id} className={`board-court fc-court ${g ? "on" : ""}`}>
-                    <h3>{c.name}{cupCourts.includes(c.id) && <span className="fc-cup-tag"> · cup</span>}</h3>
+                    <h3>{c.name}{cupCourts.includes(c.id) && <span className="fc-cup-tag">Cup</span>}</h3>
                     {g ? (
                       <>
                         <p className="fc-team">{g.team_a.map(nm).join(" & ")}</p>

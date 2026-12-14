@@ -128,7 +128,8 @@ const done = (u) => /[?&](ok|error)=/.test(String(u));
   // Court booking with party size and a rental.
   const e = await login(b, P[4].email);
   await check('M14', 'Court booking: party size and rental saved; cut is 20% of the court price only', async () => {
-    await e.page.goto(`${B}/venues/${V.slug}`); await e.page.click('.slot-btn >> nth=0'); await e.page.waitForURL(/\/bookings\//);
+    // Book tomorrow: late in the evening, today may have no slots left.
+    await e.page.goto(`${B}/venues/${V.slug}?date=${tomorrow}`); await e.page.click('.slot-btn >> nth=0'); await e.page.waitForURL(/\/bookings\//);
     const id = e.page.url().split('?')[0].split('/').pop();
     await e.page.fill('#party_size', '6'); await e.page.fill(`#rent_${paddle.id}`, '2'); await e.page.click('button:has-text("Save players")'); await e.page.waitForURL(done);
     await e.page.click('button:has-text("at the venue")'); await e.page.waitForSelector('.badge-ok:has-text("Confirmed")');

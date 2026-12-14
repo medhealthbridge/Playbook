@@ -1,5 +1,5 @@
 const { chromium } = require('playwright');
-const { B, db, login, signupApi, pool } = require('./lib');
+const { B, db, login, signupApi, pool, until } = require('./lib');
 const U = {
   admin: ['Ada Admin', 'admin-test@playbook.test'], ownerA: ['Olive A', 'ownera-qa@playbook.test'], managerA: ['Mark A', 'managera-qa@playbook.test'],
   staffA: ['Sam A', 'staffa-qa@playbook.test'], ownerB: ['Ben B', 'ownerb-qa@playbook.test'], player1: ['Paolo One', 'player1-qa@playbook.test'],
@@ -41,6 +41,16 @@ async function makeVenue(page, name, courts) {
   const p1 = await login(b, U.player1[1]);
   await p1.page.goto(`${B}/venues/alpha-pickle-pasig`); await go(p1.page, '.chip-row.scroll-x a >> nth=1'); await go(p1.page, '.slot-btn >> nth=0'); await go(p1.page, 'button:has-text("pay")');
   const bookingId = p1.page.url().split('?')[0].split('/').pop();
+  // The confirm click can land before the page is ready (Next.js changes the address by itself after load, which
+  // ends the navigation wait early). Make sure the booking really is confirmed; click again if it is still held.
+  for (let i = 0; i < 3; i++) {
+    if ((await db('SELECT status FROM booking WHERE id=$1', [bookingId]))[0]?.status === 'confirmed') break;
+    await p1.page.goto(`${B}/bookings/${bookingId}`);
+    await p1.page.waitForLoadState('networkidle');
+    await p1.page.click('button:has-text("Confirm")').catch(() => {});
+    await until(async () => (await db('SELECT status FROM booking WHERE id=$1', [bookingId]))[0]?.status === 'confirmed', 10000);
+  }
+  if ((await db('SELECT status FROM booking WHERE id=$1', [bookingId]))[0]?.status !== 'confirmed') { console.error('SEED FAIL: booking not confirmed'); process.exit(1); }
   // open play on Alpha court 2 tomorrow evening
   await A.page.goto(`${B}/venue/${venueA}?tab=openplay`);
   await A.page.uncheck('input[name=courts] >> nth=0');

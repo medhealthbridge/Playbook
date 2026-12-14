@@ -299,3 +299,49 @@ What FC-01..14 cover:
 Known limits: anyone with the link can join from anywhere (venues have no map coordinates yet to check presence). The host or the
 owner removes unknown names. Not tested in a real browser across midnight; the wipe was simulated by moving the day back.
 Not verified: the new cron schedule on Vercel (16:02 UTC = 00:02 Manila).
+
+## 2026-12-14 — production release: payments, Ask the venue, tournaments, free court
+
+Approved by the owner ("yes" to adding the new tables to the live database and deploying all four features).
+
+| Step | What was done | Result | State |
+|---|---|---|---|
+| Backup | Neon branch `backup-before-release-2026-12-11` (br-shy-salad-b3wi022f) from production, made right before the migration | Created | VERIFIED |
+| Pre-check | Read-only: none of the 12 new tables existed; 1 venue, 1 booking, 0 open-play players, 0 invoices | As expected | VERIFIED |
+| Migration | db/schema.sql from the payments section to the end: 64 statements in one transaction on production | All succeeded | VERIFIED |
+| Schema check | 12 new tables present; `resource.free_play`, `open_play_session.self_serve` / `host_player_id` present; both billing markers set; venue and booking counts unchanged | Matches | VERIFIED |
+| Deploy | Vercel production from commit 8476926 (`dpl_4Ltoc2MPoPhVXkVZvdEtgnPquDxp`) | READY, aliased to playbook.databridgesol.space | VERIFIED |
+| Cron secret | `CRON_SECRET` set for production | Present | VERIFIED |
+| Live checks (no data created) | `/` 200, `/venues` 200, a venue page 200, `/free/<slug>` shows "no free court here right now", `/t/ZZZZZZ` 404, `/messages` → login, `/api/cron/freecourt` 401 without the secret, privacy page lists Tournaments and Free courts | All as expected | VERIFIED |
+
+Rollback: point production back at the backup branch's data or redeploy the previous build. Not verified: the cron runs at 00:02 Manila on Vercel.
+
+## 2026-12-14 — quick cup from the free-court line
+
+The free-court host starts a mini tournament from players waiting in the line: singles or doubles, balanced (strong + newer
+player) or random partners, knockout (up to 32) or round robin (up to 8), on 1..N courts. Idle courts are taken first.
+Players not in the cup keep rotating on the other courts. Players in a match (or the host) enter its score; a knockout
+winner moves on by itself. The host ends the cup; its players go back to the end of the line and the courts rejoin the
+rotation. The cup has a public bracket page (short names) and is deleted at midnight with the free court.
+
+| Check | Command / procedure | Result | State |
+|---|---|---|---|
+| Lint + types | `npm run lint`, `npx tsc --noEmit` | 0 errors (1 known warning) | VERIFIED |
+| Unit | `npm test` (adds a pairing test) | tournament 15/15, all others pass | VERIFIED |
+| Quick cup browser suite | `node tests/qa/freecup.js` | 10/10 on first run | VERIFIED |
+| Visual (phone) | host view at 390px with a running cup | no horizontal scroll; bracket, score boxes and End button visible | VERIFIED |
+
+What CUP-01..10 cover: only the host sees or can replay "start" and "end"; odd doubles refused; balanced pairs; the cup
+takes the idle court and leaves the rotation; a player outside a match can't score it (UI or replay); the in-match player's
+score crowns the champion; the rotation continues on the other court; a new join doesn't return the cup court; ending puts
+everyone back in line and refills the court; the public bracket shows short names; the cup isn't listed in the owner's
+Tournaments tab or on the venue page; midnight deletes it.
+
+### Findings and fixes
+
+| ID | Severity | Finding | Fix | Regression check |
+|---|---|---|---|---|
+| F-2026-12-14-1 | Low (test harness) | The QA seed's "confirm booking" click could land before the page was ready, leaving the booking on hold; T-W5 then saw no booking fee. | Seed now checks the booking is confirmed and clicks again if not. | qa.js T-W5 |
+
+Known limits: anyone in the cup who leaves stays in the bracket as a name (the host can still score for them). A cup on
+all courts pauses the line until it ends.

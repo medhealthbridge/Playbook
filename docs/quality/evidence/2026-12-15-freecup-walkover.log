@@ -1,0 +1,15 @@
+PASS CUP-01 Only the host sees "Start a quick cup"; a non-host replaying the host's form is refused :: eli=0 ana=1 replay="e-pasig?error=Only the host can do that." noCup=true
+PASS CUP-02 Doubles with an odd number picked is refused with a clear message :: "r=Doubles needs an even number of players. Pick one more or one fewer."
+PASS CUP-11 A tampered player ID (not in today's line) is refused and no cup is made :: "ou picked is playing a game or has left. Check the list and try again." noCup=true
+PASS CUP-03 Host taps Start twice at once: exactly one cup. It takes the idle Court 2, pairs balanced, players leave the line :: ok="cup is on" cupCourt=26fb6bef-4c39-4be1-b032-5f5826ac2741 entries=2 resting=true rotationCourts=1 teams=advanced+beginner,advanced+beginner tag=1
+PASS CUP-04 A player not in the match sees no score box and a replay is refused; a player in it saves 11–7 and the champion shows :: benBox=0 replay="s in that match (or the host) can enter its score." untouched=true saved={"score_a":11,"score_b":7,"winner":"a"} champ="🏆 Champion: Gil S. & F
+PASS CUP-05 The rest of the line keeps rotating on Court 1 only: after Done, the next game goes on Court 1, never on the cup court :: games=1 on=Court1
+PASS CUP-06 Someone joining during the cup does not put the cup court back into the rotation :: rotationCourts=["Alpha Pickle Court 1"]
+PASS CUP-07 A non-host cannot end the cup; the host ends it: cup players go back in line, Court 2 rejoins and a game starts there :: refused=true ended="Cup ended. Everyone is back in the line." status=done back=true courts=2 gameOnCourt2=true heading="Last cup · Knockout, doubles"
+PASS CUP-08 The cup has a public bracket page with short names; it is not listed in the owner's Tournaments tab or on the venue page :: short=true fullHidden=true ownerList=0 venuePage=0
+PASS CUP-12 Host picks every court while 5 others wait: the cup gets 1 court, the other stays with the line and a game starts there :: msg="e court stays free for the others waiting. Players enter their own scores below." cupCourts=1 rotationCourts=1 lineGame=true
+PASS CUP-13 A cup player leaves before their match: the opponent goes through by walkover (no score) into the final, shown as W/O :: left=left winner=b oppWon=true score=null oppInFinal=true woShown=1
+PASS CUP-09 No horizontal scroll on a phone with a running cup; no axe (WCAG 2.2 AA) violations in the page body, light and dark :: scrollWidth=390 viewport=390 axeLight= axeDark=
+PASS CUP-10 Midnight: the cup is deleted along with the day's free court :: tournamentRows=0 publicPage=404
+
+13/13 quick cup checks passed.

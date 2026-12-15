@@ -350,5 +350,15 @@ Tournaments tab or on the venue page; midnight deletes it.
 | F-2026-12-14-3 | Low (test harness) | model.js M14 booked a slot "today"; after closing time (run at 22:36 Manila) there are none, and M18 depended on it. | M14 books tomorrow. | model 19/19 |
 | F-2026-12-14-1 | Low (test harness) | The QA seed's "confirm booking" click could land before the page was ready, leaving the booking on hold; T-W5 then saw no booking fee. | Seed now checks the booking is confirmed and clicks again if not. | qa.js T-W5 |
 
-Known limits: anyone in the cup who leaves stays in the bracket as a name (the host can still score for them). A cup on
-all courts pauses the line until it ends.
+Known limits (fixed 2026-12-15, below): a cup player who left stayed in the bracket; a cup on all courts paused the line.
+
+### 2026-12-15 — fixes for those limits
+
+| Change | Check | Result | State |
+|---|---|---|---|
+| Walkover: an entry whose players have all left loses its undecided matches with no score; in a knockout the opponent moves on (repeats down the bracket). Shown as W/O; counted in round-robin standings and the champion. A decided next match (score or walkover) blocks earlier corrections. | CUP-13; unit test "walkovers" | pass | VERIFIED |
+| A cup can't take every court while 4 or more people outside it are waiting (it gets N−1, and the host is told why). Starting a cup refills the courts left to the line. | CUP-12 | pass | VERIFIED |
+| Regression on the changed code | `npm test`; freecup, tournament, freecourt suites, clean seed each | tournament unit 16/16; 13/13, 12/12, 14/14 | VERIFIED — evidence/2026-12-15-freecup-walkover.log |
+
+Still a limit: the "leave a court" rule is applied when the cup starts. If the line grows to 4+ later while a single-court
+venue's cup runs, the line waits (there is only one court).

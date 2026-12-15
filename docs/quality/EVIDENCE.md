@@ -360,5 +360,5 @@ Known limits (fixed 2026-12-15, below): a cup player who left stayed in the brac
 | A cup can't take every court while 4 or more people outside it are waiting (it gets N−1, and the host is told why). Starting a cup refills the courts left to the line. | CUP-12 | pass | VERIFIED |
 | Regression on the changed code | `npm test`; freecup, tournament, freecourt suites, clean seed each | tournament unit 16/16; 13/13, 12/12, 14/14 | VERIFIED — evidence/2026-12-15-freecup-walkover.log |
 
-Still a limit: the "leave a court" rule is applied when the cup starts. If the line grows to 4+ later while a single-court
-venue's cup runs, the line waits (there is only one court).
+Still a limit: the "leave a court" rule is checked when the cup starts. If the cup took every court (fewer than 4 others
+were waiting, or the venue has one free court) and the line grows later, the line waits until the cup ends.

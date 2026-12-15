@@ -112,8 +112,11 @@ export async function startCupFree(formData: FormData) {
   const pairing = str(formData, "pairing", 10) === "random" ? "random" : "balanced";
   const format = str(formData, "format", 20) === "round_robin" ? "round_robin" : "single_elim";
   const courts = Number(str(formData, "courts", 2)) || 1;
-  await guard(slug, () => startCup(s, dev, { playerIds, teamSize, pairing, format, courts }));
-  to(slug, { ok: "The cup is on! Players enter their own scores below." });
+  let r: Awaited<ReturnType<typeof startCup>> | undefined;
+  await guard(slug, async () => { r = await startCup(s, dev, { playerIds, teamSize, pairing, format, courts }); });
+  to(slug, { ok: r?.capped
+    ? `The cup is on, on ${r.courts} court${r.courts === 1 ? "" : "s"}: one court stays free for the others waiting. Players enter their own scores below.`
+    : "The cup is on! Players enter their own scores below." });
 }
 
 export async function scoreCupFree(formData: FormData) {

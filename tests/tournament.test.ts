@@ -119,4 +119,10 @@ test("quick cup doubles: balanced pairs strongest with weakest, random keeps eve
   assert.deepEqual(rnd.flat().map((p) => p.id).sort(), ["1", "2", "3", "4"]);
   assert.throws(() => pairUp(ps.slice(0, 3), "balanced"));
 });
+test("walkovers: a round robin walkover counts as a win with no points and completes the table", () => {
+  const wo = { id: "w", round: 1, slot: 0, entry_a: "a", entry_b: "b", score_a: null, score_b: null, winner: "b" as const };
+  const t = standings(["a", "b"], [wo]);
+  assert.deepEqual([t[0].id, t[0].won, t[0].played, t[0].pointsFor, t[1].lost], ["b", 1, 1, 0, 1]);
+  assert.equal(champion("round_robin", ["a", "b"], [wo]), "b");
+});
 console.log(`tournament: ${passed} passed`);

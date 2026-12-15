@@ -54,7 +54,12 @@ export async function startCup(s: FreeSession, device: string, o: CupOptions) {
   await hostOf(s, device);
   const courts = await freeCourts(s.venue_id);
   if (courts.length === 0) throw new FreeCourtError("There's no free court here right now.");
-  const k = Math.min(Math.max(1, Math.floor(o.courts) || 1), courts.length);
+  let k = Math.min(Math.max(1, Math.floor(o.courts) || 1), courts.length);
+  // Don't let a cup stop the line: with 4 or more people outside the cup, leave them at least one court.
+  const [{ others }] = await q<{ others: number }>(
+    "SELECT count(*)::int AS others FROM open_play_player WHERE session_id=$1 AND status IN ('waiting','playing') AND NOT (id = ANY($2))", [s.id, [...new Set(o.playerIds)]]);
+  const capped = courts.length >= 2 && others >= 4 && k === courts.length;
+  if (capped) k = courts.length - 1;
   // Idle courts first, so the cup doesn't wait on a rotation game that is still going.
   const busy = new Set((await q<{ resource_id: string }>("SELECT resource_id FROM open_play_game WHERE session_id=$1 AND status='playing'", [s.id])).map((g) => g.resource_id));
   const cupCourts = [...courts.filter((c) => !busy.has(c.id)), ...courts.filter((c) => busy.has(c.id))].slice(0, k).map((c) => c.id);
@@ -104,8 +109,9 @@ export async function startCup(s: FreeSession, device: string, o: CupOptions) {
     await run("UPDATE open_play_session SET court_ids=$2 WHERE id=$1", [s.id, courts.map((c) => c.id).filter((c) => !cupCourts.includes(c))]);
     return t.id;
   });
-  await audit(null, "freecourt.cup_start", "tournament", id, { sessionId: s.id, players: ids.length, format: o.format });
-  return id;
+  await audit(null, "freecourt.cup_start", "tournament", id, { sessionId: s.id, players: ids.length, format: o.format, courts: k });
+  await fillCourts(s.id).catch(() => 0); // the courts left to the line start their next games
+  return { id, courts: k, capped };
 }
 
 /** A player in the match, or the host, enters (or clears) the score of a cup match. */

@@ -40,7 +40,7 @@ export function BracketView({ bracket, entries, matches, publicView, scoreForm }
         <div className={`bk-team${won ? " won" : ""}${lost ? " lost" : ""}`}>
           {seed && bracket.format === "single_elim" ? <span className="bk-seed" aria-label={`seed ${seed}`}>{seed}</span> : <span className="bk-seed" aria-hidden="true" />}
           <span className="bk-name">{name ?? (m.bye ? "Bye" : <span className="hint">To be decided</span>)}</span>
-          <span className="bk-score">{m.bye ? "" : score ?? ""}</span>
+          <span className="bk-score">{m.bye ? "" : score ?? (won && m.score_a == null ? <abbr title="Walkover: the other side left">W/O</abbr> : "")}</span>
         </div>
       );
     };

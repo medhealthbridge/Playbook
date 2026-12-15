@@ -176,9 +176,10 @@ type Run = <R = Record<string, unknown>>(text: string, params?: unknown[]) => Pr
 async function advance(run: Run, bracketId: string, m: MatchRow, rounds: number, entry: string | null) {
   const next = nextSlot(m.round, m.slot, rounds);
   if (!next) return;
-  const [n] = await run<{ id: string; score_a: number | null }>("SELECT id, score_a FROM tournament_match WHERE bracket_id=$1 AND round=$2 AND slot=$3", [bracketId, next.round, next.slot]);
+  const [n] = await run<{ id: string; score_a: number | null; winner: string | null }>("SELECT id, score_a, winner FROM tournament_match WHERE bracket_id=$1 AND round=$2 AND slot=$3", [bracketId, next.round, next.slot]);
   if (!n) return;
-  if (n.score_a != null) throw new TournamentError("The next-round match already has a score. Clear that score first.");
+  // A score or a walkover there means that match is decided.
+  if (n.score_a != null || n.winner != null) throw new TournamentError("The next-round match already has a score. Clear that score first.");
   await run(`UPDATE tournament_match SET entry_${next.side}=$2, updated_at=now() WHERE id=$1`, [n.id, entry]);
 }
 
@@ -216,4 +217,32 @@ export async function clearScore(bracketId: string, matchId: string, actorId: st
     await run("UPDATE tournament_match SET score_a=NULL, score_b=NULL, winner=NULL, updated_by=$2, updated_at=now() WHERE id=$1", [matchId, actorId]);
   });
   await audit(actorId, "tournament.score_clear", "tournament_match", matchId);
+}
+
+/**
+ * Walkovers: an entry in `gone` (everyone on it has left) loses each undecided match it is in, with no score.
+ * In a knockout the opponent moves on, which can set up the next walkover, so this repeats until nothing changes.
+ * Call inside a transaction.
+ */
+export async function walkoverWith(run: Run, bracketId: string, gone: string[]) {
+  if (gone.length === 0) return 0;
+  const [br] = await run<{ format: Format }>("SELECT format FROM tournament_bracket WHERE id=$1 FOR UPDATE", [bracketId]);
+  if (!br) return 0;
+  const out = new Set(gone);
+  let changed = 0;
+  for (let guard = 0; guard < 128; guard++) {
+    const open = await run<MatchRow>(
+      "SELECT * FROM tournament_match WHERE bracket_id=$1 AND NOT bye AND winner IS NULL AND score_a IS NULL AND entry_a IS NOT NULL AND entry_b IS NOT NULL ORDER BY round, slot",
+      [bracketId]);
+    const m = open.find((x) => out.has(x.entry_a!) || out.has(x.entry_b!));
+    if (!m) break;
+    const w: "a" | "b" = out.has(m.entry_a!) && !out.has(m.entry_b!) ? "b" : "a";
+    if (br.format === "single_elim") {
+      const [{ rounds }] = await run<{ rounds: number }>("SELECT max(round)::int AS rounds FROM tournament_match WHERE bracket_id=$1", [bracketId]);
+      await advance(run, bracketId, m, rounds, w === "a" ? m.entry_a : m.entry_b);
+    }
+    await run("UPDATE tournament_match SET winner=$2, updated_by=NULL, updated_at=now() WHERE id=$1", [m.id, w]);
+    changed++;
+  }
+  return changed;
 }

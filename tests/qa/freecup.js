@@ -151,6 +151,43 @@ const done = (u) => /[?&](ok|error)=/.test(String(u));
     return [/Eli G\./.test(txt) && !/Eli Go/.test(txt) && listed === 0 && onVenue === 0, `short=${/Eli G\./.test(txt)} fullHidden=${!/Eli Go/.test(txt)} ownerList=${listed} venuePage=${onVenue}`];
   });
 
+  // Fresh start for the next two checks: no games running, everyone still here is waiting.
+  await db("UPDATE open_play_game g SET status='done', ended_at=now() FROM open_play_session s WHERE s.id=g.session_id AND s.venue_id=$1 AND s.self_serve AND g.status='playing'", [A.id]);
+  await db("UPDATE open_play_player p SET status='waiting', queue_at=now() FROM open_play_session s WHERE s.id=p.session_id AND s.venue_id=$1 AND s.self_serve AND p.status <> 'left'", [A.id]);
+
+  await check('CUP-12', 'Host picks every court while 5 others wait: the cup gets 1 court, the other stays with the line and a game starts there', async () => {
+    const u = await act(P.ana.page, URL, async (p) => {
+      await p.locator('summary', { hasText: 'Start a quick cup' }).click();
+      for (const box of await p.locator('input[name=cup_player]').all()) await box.uncheck();
+      for (const n of ['Eli G.', 'Fay T.', 'Gil S.', 'Hal O.']) await p.locator('label.fc-check', { hasText: n }).locator('input').check();
+      await p.selectOption('#cup-size', '1');
+      await p.selectOption('#cup-courts', String(courts.length));
+      await p.click('button:has-text("Start the cup")');
+    });
+    const t = await cup();
+    const s = await S();
+    const g = await until(async () => (await live()).find((x) => !t.cup_court_ids.includes(x.resource_id)), 10000);
+    return [/one court stays free/.test(u) && t.status === 'published' && t.team_size === 1 && t.cup_court_ids.length === 1 && s.court_ids.length === 1 && !!g,
+      `msg="${u.slice(-80)}" cupCourts=${t.cup_court_ids.length} rotationCourts=${s.court_ids.length} lineGame=${!!g}`];
+  });
+
+  await check('CUP-13', 'A cup player leaves before their match: the opponent goes through by walkover (no score) into the final, shown as W/O', async () => {
+    const t = await cup();
+    const eli = await player(names.eli);
+    const [e] = await db('SELECT e.id FROM tournament_entry e JOIN tournament_bracket b ON b.id=e.bracket_id WHERE b.tournament_id=$1 AND $2 = ANY(e.player_ids)', [t.id, eli.id]);
+    const [m] = await db('SELECT m.* FROM tournament_match m JOIN tournament_bracket b ON b.id=m.bracket_id WHERE b.tournament_id=$1 AND m.round=1 AND $2 IN (m.entry_a, m.entry_b)', [t.id, e.id]);
+    const opp = m.entry_a === e.id ? m.entry_b : m.entry_a;
+    const u = await act(P.eli.page, URL, async (p) => { await p.click('button:has-text("done for today")'); });
+    const after = (await db('SELECT winner, score_a FROM tournament_match WHERE id=$1', [m.id]))[0];
+    const [fin] = await db('SELECT m.* FROM tournament_match m JOIN tournament_bracket b ON b.id=m.bracket_id WHERE b.tournament_id=$1 AND m.round=2', [t.id]);
+    const left = (await player(names.eli)).status;
+    await P.ana.page.goto(URL);
+    const wo = await P.ana.page.locator('.bk-score abbr', { hasText: 'W/O' }).count();
+    const oppWon = after.winner === (m.entry_a === e.id ? 'b' : 'a');
+    return [/left the queue/.test(u) && left === 'left' && oppWon && after.score_a === null && [fin.entry_a, fin.entry_b].includes(opp) && wo === 1,
+      `left=${left} winner=${after.winner} oppWon=${oppWon} score=${after.score_a} oppInFinal=${[fin.entry_a, fin.entry_b].includes(opp)} woShown=${wo}`];
+  });
+
   await check('CUP-09', 'No horizontal scroll on a phone with a running cup; no axe (WCAG 2.2 AA) violations in the page body, light and dark', async () => {
     await db('UPDATE tournament SET status=$2 WHERE id=$1', [(await cup()).id, 'published']);
     await P.ana.page.goto(URL);

@@ -4,6 +4,7 @@ import { joinCode, type Skill } from "@/lib/openplay/queue";
 import { manilaParts, parseHM, toEpoch } from "@/lib/booking/time";
 import { audit, q, q1, tx } from "./db";
 import { OpenPlayError, endGame, fillCourts, type Game, type Player, type Session } from "./openplay";
+import { walkoverWith } from "./tournament";
 
 // Free court: a self-serve open-play queue with no accounts. The owner only marks courts as free.
 // The first player starts today's queue and is its host (their phone shows the QR). A phone is identified by a
@@ -80,6 +81,20 @@ async function sweepWith(run: Run, s: FreeSession) {
     await run("UPDATE open_play_session SET host_player_id=$2 WHERE id=$1", [s.id, next?.id ?? null]);
     s.host_player_id = next?.id ?? null;
   }
+  await cupWalkovers(run, s.id);
+}
+
+/** In a running quick cup, an entry whose players have all left gives a walkover to its opponents. */
+async function cupWalkovers(run: Run, sessionId: string) {
+  const [cup] = await run<{ bracket_id: string }>(
+    `SELECT b.id AS bracket_id FROM tournament t JOIN tournament_bracket b ON b.tournament_id=t.id WHERE t.free_session_id=$1 AND t.status <> 'done'`, [sessionId]);
+  if (!cup) return;
+  const gone = await run<{ id: string }>(
+    `SELECT e.id FROM tournament_entry e WHERE e.bracket_id=$1 AND e.player_ids IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM open_play_player p WHERE p.id = ANY(e.player_ids) AND p.status <> 'left')
+        AND EXISTS (SELECT 1 FROM tournament_match m WHERE m.bracket_id=e.bracket_id AND NOT m.bye AND m.winner IS NULL AND m.score_a IS NULL
+                      AND m.entry_a IS NOT NULL AND m.entry_b IS NOT NULL AND e.id IN (m.entry_a, m.entry_b))`, [cup.bracket_id]);
+  await walkoverWith(run, cup.bracket_id, gone.map((g) => g.id));
 }
 
 export async function sweep(s: FreeSession) {

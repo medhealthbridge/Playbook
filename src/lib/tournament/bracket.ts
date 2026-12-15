@@ -117,9 +117,14 @@ export type Standing = { id: string; played: number; won: number; lost: number; 
 export function standings(ids: string[], matches: Match[]): Standing[] {
   const t = new Map<string, Standing>(ids.map((id) => [id, { id, played: 0, won: 0, lost: 0, drawn: 0, pointsFor: 0, pointsAgainst: 0, diff: 0 }]));
   for (const m of matches) {
-    if (m.score_a == null || m.score_b == null || !m.entry_a || !m.entry_b) continue;
+    if (!m.entry_a || !m.entry_b) continue;
     const a = t.get(m.entry_a), b = t.get(m.entry_b);
     if (!a || !b) continue;
+    if (m.score_a == null || m.score_b == null) {
+      // A walkover (the other side left): counts as played, won and lost, with no points.
+      if (m.winner) { a.played++; b.played++; if (m.winner === "a") { a.won++; b.lost++; } else { b.won++; a.lost++; } }
+      continue;
+    }
     a.played++; b.played++;
     a.pointsFor += m.score_a; a.pointsAgainst += m.score_b;
     b.pointsFor += m.score_b; b.pointsAgainst += m.score_a;
@@ -137,7 +142,7 @@ export function champion(format: Format, ids: string[], matches: Match[]): strin
     const last = matches.reduce((a, m) => (m.round > a.round ? m : a), matches[0]);
     return last.winner === "a" ? last.entry_a : last.winner === "b" ? last.entry_b : null;
   }
-  if (matches.some((m) => m.score_a == null)) return null;
+  if (matches.some((m) => m.score_a == null && !m.winner)) return null;
   return standings(ids, matches)[0]?.id ?? null;
 }
 

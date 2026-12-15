@@ -211,11 +211,11 @@ export default async function FreeCourt({ params, searchParams }: { params: Prom
                   </div>
                   <div className="field"><label htmlFor="cup-courts">Courts for the cup</label>
                     <select id="cup-courts" name="courts" className="select" defaultValue={String(Math.max(1, st.courts.length - 1))}>
-                      {st.courts.map((_, i) => <option key={i} value={i + 1}>{i + 1}{i + 1 === st.courts.length ? " (all: the line pauses)" : ""}</option>)}
+                      {st.courts.map((_, i) => <option key={i} value={i + 1}>{i + 1}{i + 1 === st.courts.length && st.courts.length > 1 ? " (all)" : ""}</option>)}
                     </select>
                   </div>
                 </div>
-                <p className="hint">The draw is random. Players not in the cup keep rotating on the other courts. When you end the cup, its players go back to the end of the line.</p>
+                <p className="hint">The draw is random. Players not in the cup keep rotating on the other courts; if 4 or more of them are waiting, the cup always leaves them a court. If someone in the cup leaves, their opponent goes through (walkover). When you end the cup, its players go back to the end of the line.</p>
                 <button className="btn" type="submit">Start the cup</button>
               </form>
             </details>

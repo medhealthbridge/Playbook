@@ -362,3 +362,19 @@ Known limits (fixed 2026-12-15, below): a cup player who left stayed in the brac
 
 Still a limit: the "leave a court" rule is checked when the cup starts. If the cup took every court (fewer than 4 others
 were waiting, or the venue has one free court) and the line grows later, the line waits until the cup ends.
+
+## 2026-12-16 — production release: quick cup
+
+Approved by the owner ("Deploy quick cup").
+
+| Step | What was done | Result | State |
+|---|---|---|---|
+| Backup | Neon branch `backup-before-quick-cup-2026-12-15` (br-polished-recipe-b32b32gh) from production, right before the migration | Created | VERIFIED |
+| Pre-check | Read-only: none of the cup columns or index existed; 1 venue, 1 booking, 0 tournaments | As expected | VERIFIED |
+| Migration | The 4 quick-cup statements of db/schema.sql (2 columns on `tournament`, 1 on `tournament_entry`, unique index `tournament_one_live_cup`), one transaction | All succeeded | VERIFIED |
+| Schema check | 3 columns and the index present; venue and booking counts unchanged | Matches | VERIFIED |
+| Deploy | Vercel production from commit 666a0f1 (`dpl_G3ywNfZmsg73KfWq8ZfYVCk27Qdx`) | READY, aliased to playbook.databridgesol.space | VERIFIED |
+| Live checks (no data created) | `/`, `/venues`, a venue page, `/free/<slug>` ("no free court here right now"), `/privacy` (mentions the quick cup) all 200; `/t/ZZZZZZ` 404; `/messages` → login; `/api/cron/freecourt` 401 without the secret | All as expected | VERIFIED |
+| Midnight cron ran | Vercel runtime logs | Hobby plan keeps 1 hour of logs; could not check. The page also wipes old days on each visit. | NOT VERIFIED |
+
+Not verified live: starting a cup on production (no free court is switched on there, and live checks create no data).
